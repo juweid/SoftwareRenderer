@@ -405,6 +405,207 @@ TEST(RenderPipelineTest, HandlesDynamicSurfaceResizeBetweenFrames) {
 	EXPECT_EQ(surface->getPixel(0, 0), 0);
 }
 
+TEST(RenderPipelineTest, MultithreadedBatchRenderingIsDeterministicAndZOrdered) {
+	// 600 overlapping triangles -> 6 worker batches dispatched across ThreadPool<16>
+	constexpr int kTriangleCount = 600;
+	constexpr int kFrontTriangle = 347; // guaranteed inside a worker batch
+
+	std::vector<float> positions;
+	std::vector<float> colors;
+	std::vector<int> indices;
+	positions.reserve(kTriangleCount * 9);
+	colors.reserve(kTriangleCount * 9);
+	indices.reserve(kTriangleCount * 3);
+
+	for (int t = 0; t < kTriangleCount; ++t) {
+		const bool isFront = (t == kFrontTriangle);
+		const float halfSize = isFront ? 0.35f : 0.85f;
+		const float z = isFront
+			? 0.05f
+			: (0.15f + 0.80f * (static_cast<float>(t) / static_cast<float>(kTriangleCount)));
+
+		positions.insert(positions.end(), {
+			-halfSize, -halfSize, z,
+			 halfSize, -halfSize, z,
+			 0.0f,      halfSize, z,
+		});
+
+		const float r = isFront ? 1.0f : 0.0f;
+		const float g = isFront ? 0.0f : (0.2f + 0.8f * static_cast<float>(t % 50) / 50.0f);
+		const float b = isFront ? 0.0f : (0.2f + 0.8f * static_cast<float>(t) / static_cast<float>(kTriangleCount));
+		for (int v = 0; v < 3; ++v) {
+			colors.insert(colors.end(), { r, g, b });
+		}
+
+		const int base = t * 3;
+		indices.insert(indices.end(), { base, base + 1, base + 2 });
+	}
+
+	auto vs = std::make_shared<PassthroughVertexShader>();
+	vs->readColorAttribute = true;
+	auto fs = std::make_shared<VertexColorFragmentShader>();
+
+	std::vector<std::vector<int>> frames;
+	for (int run = 0; run < 3; ++run) {
+		auto surface = std::make_shared<sr::MemoryRenderSurface>(100, 100);
+		sr::RenderPipeline pipeline;
+		pipeline.setRenderSurface(surface);
+		uploadIndexedMesh(pipeline, positions, indices, &colors);
+		pipeline.bindVertexShader(vs);
+		pipeline.bindFragmentShader(fs);
+
+		pipeline.beginFrame();
+		pipeline.draw(sr::RenderMode::TRIANGLE, kTriangleCount * 3);
+		pipeline.endFrame();
+
+		// Frontmost worker-thread triangle must always win at the center
+		EXPECT_EQ(surface->getPixel(50, 50), kColorRed) << "run=" << run;
+		EXPECT_GT(countNonZeroPixels(*surface), 3000u) << "run=" << run;
+		frames.push_back(surface->getPixels());
+	}
+
+	EXPECT_EQ(frames[0], frames[1]);
+	EXPECT_EQ(frames[0], frames[2]);
+}
+
+TEST(RenderPipelineTest, MultithreadedTeapotMeshRendersDeterministically) {
+	const auto teapotPath = std::filesystem::path(SR_ASSETS_DIR) / "teapot.obj";
+	const auto model = sr::loadObj(teapotPath.string());
+	ASSERT_TRUE(model.has_value());
+	const auto& [positions, indices] = model.value();
+	ASSERT_GE(indices.size() / 3u, 200u); // ensures multiple ThreadPool batches
+
+	class TeapotVertexShader : public sr::VertexShader {
+	public:
+		glm::mat4 proj;
+		explicit TeapotVertexShader(glm::mat4 p) : proj(p) {}
+		void main() override {
+			auto p = sr::vec4(this->getVertexAttribute<3>(0), 1.0f);
+			p -= sr::vec4(0.0f, 0.2f, 2.2f, 0.0f);
+			this->out_position = this->proj * p;
+		}
+	};
+
+	auto vs = std::make_shared<TeapotVertexShader>(makePerspectiveProjection(0.5f, 128, 128));
+	auto fs = std::make_shared<SolidColorFragmentShader>(sr::vec4(0.8f, 0.6f, 0.2f, 1.0f));
+
+	std::vector<std::vector<int>> frames;
+	for (int run = 0; run < 2; ++run) {
+		auto surface = std::make_shared<sr::MemoryRenderSurface>(128, 128);
+		sr::RenderPipeline pipeline;
+		pipeline.setRenderSurface(surface);
+		uploadIndexedMesh(pipeline, positions, indices);
+		pipeline.bindVertexShader(vs);
+		pipeline.bindFragmentShader(fs);
+
+		pipeline.beginFrame();
+		pipeline.draw(sr::RenderMode::TRIANGLE, static_cast<int>(positions.size() / 3));
+		pipeline.endFrame();
+
+		EXPECT_GT(countNonZeroPixels(*surface), 500u);
+		frames.push_back(surface->getPixels());
+	}
+
+	EXPECT_EQ(frames[0], frames[1]);
+}
+
+TEST(RenderPipelineTest, HandlesDegenerateAndOffscreenTrianglesSafely) {
+	auto surface = std::make_shared<sr::MemoryRenderSurface>(64, 64);
+	sr::RenderPipeline pipeline;
+	pipeline.setRenderSurface(surface);
+	pipeline.disableBackfaceCulling();
+
+	auto vs = std::make_shared<PassthroughVertexShader>();
+	auto fs = std::make_shared<SolidColorFragmentShader>(sr::vec4(1.0f, 0.0f, 0.0f, 1.0f));
+	pipeline.bindVertexShader(vs);
+	pipeline.bindFragmentShader(fs);
+
+	const std::vector<int> indices = { 0, 1, 2 };
+
+	// Degenerate zero-area horizontal triangle (dy == 0)
+	const int degenVao = uploadIndexedMesh(pipeline, {
+		-0.5f, 0.0f, 0.0f,
+		 0.5f, 0.0f, 0.0f,
+		 0.0f, 0.0f, 0.0f,
+	}, indices);
+
+	pipeline.bindBufferArray(degenVao);
+	pipeline.beginFrame();
+	pipeline.draw(sr::RenderMode::TRIANGLE, 3);
+	pipeline.endFrame();
+	EXPECT_EQ(countNonZeroPixels(*surface), 0u);
+
+	// Huge triangle extending far outside all 4 viewport borders -> must clamp safely and cover viewport
+	const int hugeVao = uploadIndexedMesh(pipeline, {
+		-5.0f, -5.0f, 0.0f,
+		 5.0f, -5.0f, 0.0f,
+		 0.0f,  5.0f, 0.0f,
+	}, indices);
+
+	pipeline.bindBufferArray(hugeVao);
+	pipeline.beginFrame();
+	pipeline.draw(sr::RenderMode::TRIANGLE, 3);
+	pipeline.endFrame();
+	EXPECT_EQ(surface->getPixel(0, 0), kColorRed);
+	EXPECT_EQ(surface->getPixel(32, 32), kColorRed);
+	EXPECT_EQ(surface->getPixel(63, 63), kColorRed);
+	EXPECT_EQ(countPixelsMatching(*surface, kColorRed), 64u * 64u);
+}
+
+TEST(RenderPipelineTest, InterpolatesVertexAttributesSmoothlyAcrossTriangle) {
+	auto surface = std::make_shared<sr::MemoryRenderSurface>(100, 100);
+	sr::RenderPipeline pipeline;
+	pipeline.setRenderSurface(surface);
+
+	// Screen coords: (-0.8,-0.8)->(10,90) red, (0.8,-0.8)->(90,90) green, (0,0.8)->(50,10) blue
+	const std::vector<float> positions = {
+		-0.8f, -0.8f, 0.0f,
+		 0.8f, -0.8f, 0.0f,
+		 0.0f,  0.8f, 0.0f,
+	};
+	const std::vector<float> colors = {
+		1.0f, 0.0f, 0.0f,
+		0.0f, 1.0f, 0.0f,
+		0.0f, 0.0f, 1.0f,
+	};
+	const std::vector<int> indices = { 0, 1, 2 };
+	uploadIndexedMesh(pipeline, positions, indices, &colors);
+
+	auto vs = std::make_shared<PassthroughVertexShader>();
+	vs->readColorAttribute = true;
+	auto fs = std::make_shared<VertexColorFragmentShader>();
+	pipeline.bindVertexShader(vs);
+	pipeline.bindFragmentShader(fs);
+
+	pipeline.beginFrame();
+	pipeline.draw(sr::RenderMode::TRIANGLE, 3);
+	pipeline.endFrame();
+
+	auto channelR = [](int abgr) { return abgr & 0xFF; };
+	auto channelG = [](int abgr) { return (abgr >> 8) & 0xFF; };
+	auto channelB = [](int abgr) { return (abgr >> 16) & 0xFF; };
+
+	const int nearRed = surface->getPixel(18, 86);
+	EXPECT_GT(channelR(nearRed), 180);
+	EXPECT_GT(channelR(nearRed), channelG(nearRed));
+	EXPECT_GT(channelR(nearRed), channelB(nearRed));
+
+	const int nearGreen = surface->getPixel(82, 86);
+	EXPECT_GT(channelG(nearGreen), 180);
+	EXPECT_GT(channelG(nearGreen), channelR(nearGreen));
+	EXPECT_GT(channelG(nearGreen), channelB(nearGreen));
+
+	const int nearBlue = surface->getPixel(50, 18);
+	EXPECT_GT(channelB(nearBlue), 180);
+	EXPECT_GT(channelB(nearBlue), channelR(nearBlue));
+	EXPECT_GT(channelB(nearBlue), channelG(nearBlue));
+
+	const int center = surface->getPixel(50, 63);
+	EXPECT_GT(channelR(center), 50);
+	EXPECT_GT(channelG(center), 50);
+	EXPECT_GT(channelB(center), 50);
+}
+
 // --- ModelLoader & ThreadPool Tests ---
 
 TEST(ModelLoaderTest, LoadsLfAndCrlfObjFiles) {

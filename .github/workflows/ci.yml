@@ -31,6 +31,16 @@ jobs:
             cxx: clang++
             build_type: Release
             extra_cmake_args: "-DGLFW_BUILD_WAYLAND=OFF"
+          - name: Ubuntu (Clang + ThreadSanitizer)
+            os: ubuntu-latest
+            cc: clang
+            cxx: clang++
+            build_type: RelWithDebInfo
+            extra_cmake_args: >-
+              -DGLFW_BUILD_WAYLAND=OFF
+              -DCMAKE_C_FLAGS="-fsanitize=thread -fno-omit-frame-pointer"
+              -DCMAKE_CXX_FLAGS="-fsanitize=thread -fno-omit-frame-pointer"
+              -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=thread"
           - name: macOS (AppleClang)
             os: macos-latest
             build_type: Release
@@ -67,5 +77,7 @@ jobs:
         run: cmake --build build --config ${{ matrix.build_type }} --parallel
 
       - name: Run Unit Tests
+        env:
+          TSAN_OPTIONS: halt_on_error=1
         run: ctest --test-dir build -C ${{ matrix.build_type }} --output-on-failure
 
