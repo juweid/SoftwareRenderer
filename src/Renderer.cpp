@@ -285,6 +285,7 @@ namespace sr {
 	void Renderer::renderFlatTopTriangle(const std::shared_ptr<RenderSurface>& fb, RenderBatchContext<BUFFER_SIZE>& batchContext, const Vertex& base1, const Vertex& base2, const Vertex& target) {
 
 		float dy = target.getPosition().y - base1.getPosition().y;
+		if (dy == 0.0f) return;
 
 		const auto dir1 = 1.0f/dy * (target - base1);
 		const auto dir2 = 1.0f/dy * (target - base2);
@@ -302,6 +303,7 @@ namespace sr {
 	void Renderer::renderFlatBottomTriangle(const std::shared_ptr<RenderSurface>& fb, RenderBatchContext<BUFFER_SIZE>& batchContext, const Vertex& base1, const Vertex& base2, const Vertex& target) {
 
 		float dy = base1.getPosition().y - target.getPosition().y;
+		if (dy == 0.0f) return;
 
 		const auto dir1 = 1.0f / dy * (base1 - target);
 		const auto dir2 = 1.0f / dy * (base2 - target);
@@ -325,6 +327,11 @@ namespace sr {
 			
 
 			float dx = edge2.getPosition().x - edge1.getPosition().x;
+			if (dx == 0.0f) {
+				edge1 = edge1 + dir1;
+				edge2 = edge2 + dir2;
+				continue;
+			}
 			auto xStep = 1.0f / dx * (edge2 - edge1);
 
 			auto line = edge1 + (float(xBegin) + 0.5f - edge1.getPosition().x) * xStep;

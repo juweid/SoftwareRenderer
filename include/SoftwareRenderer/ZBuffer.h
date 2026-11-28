@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <memory>
 
 namespace sr {
@@ -10,7 +11,7 @@ namespace sr {
 		int width = 0;
 		int height = 0;
 
-		std::unique_ptr<float[]> buffer;
+		std::unique_ptr<std::atomic<float>[]> buffer;
 	public:
 
 		ZBuffer() = default;
