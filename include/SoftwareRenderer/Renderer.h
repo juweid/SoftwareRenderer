@@ -94,7 +94,7 @@ namespace sr {
 		Vertex lerp(const Vertex& v1, const Vertex& v2, float alpha) const;
 		int convertColor(const glm::vec4& color) const;
 
-		std::pair<size_t, std::array<Vertex, 4>> clipTriangle(const Vertex& v1, const Vertex& v2, const Vertex& v3) const;
+		std::pair<size_t, std::array<Vertex, 6>> clipTriangle(const Vertex& v1, const Vertex& v2, const Vertex& v3) const;
 
 		glm::vec3 getSurfaceNormal(const Vertex& v1, const Vertex& v2, const Vertex& v3) const;
 

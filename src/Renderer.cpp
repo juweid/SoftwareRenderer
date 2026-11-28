@@ -129,11 +129,11 @@ namespace sr {
 
 			// Clipping
 			auto clipped = this->clipTriangle(v1, v2, v3);
-			if (clipped.first == 0) continue;
 			const auto& verts = clipped.second;
 
-			this->renderTriangleWireframe(fb, renderBatchContext, verts[0], verts[1], verts[2]);
-			if (clipped.first == 2) this->renderTriangleWireframe(fb, renderBatchContext, verts[0], verts[2], verts[3]);
+			for (size_t k = 1; k + 1 < clipped.first; ++k) {
+				this->renderTriangleWireframe(fb, renderBatchContext, verts[0], verts[k], verts[k + 1]);
+			}
 		}
 
 		// Render remaining pixels
@@ -202,11 +202,11 @@ namespace sr {
 				}
 				return this->clipTriangle(v1, v2, v3);
 			}();
-			if (clipped.first == 0) continue;
 			const auto& verts = clipped.second;
 
-			this->renderTriangle(fb, renderBatchContext, verts[0], verts[1], verts[2]);
-			if (clipped.first == 2) this->renderTriangle(fb, renderBatchContext, verts[0], verts[2], verts[3]);
+			for (size_t k = 1; k + 1 < clipped.first; ++k) {
+				this->renderTriangle(fb, renderBatchContext, verts[0], verts[k], verts[k + 1]);
+			}
 
 		}
 
@@ -340,12 +340,13 @@ namespace sr {
 				if (this->zBuffer.get(x, y) < z) continue;
 
 				const auto line = edge1 + (float(x) + 0.5f - edge1.getPosition().x) * xStep;
+				const float w = 1.0f / line.getPosition().w;
 				auto& fs = batchContext.fs;
 
 
-				fs->in_color = line.getColor();
-				fs->in_position = line.getPosition();
-				fs->in_normal = line.getNormal();
+				fs->in_color = line.getColor() * w;
+				fs->in_position = glm::vec4(line.getPosition().x, line.getPosition().y, z, w);
+				fs->in_normal = line.getNormal() * w;
 				fs->main();
 
 				int color = this->convertColor(fs->out_color);
@@ -365,15 +366,15 @@ namespace sr {
 		Vertex out{};
 
 		const auto& pos = vert.getPosition();
-		const auto scale = 1.0f / pos.w;
+		const float invW = 1.0f / pos.w;
 
-		out.position.x = (pos.x * scale + 1.0f) * viewportWidth/2;
-		out.position.y = (-pos.y * scale + 1.0f) * viewportHeight/2;
-		out.position.z = pos.z * scale;
-		out.position.w = pos.w * scale;
+		out.position.x = (pos.x * invW + 1.0f) * viewportWidth * 0.5f;
+		out.position.y = (-pos.y * invW + 1.0f) * viewportHeight * 0.5f;
+		out.position.z = pos.z * invW;
+		out.position.w = invW;
 
-		out.color = vert.color;
-		out.normal = vert.normal;
+		out.color = vert.color * invW;
+		out.normal = vert.normal * invW;
 
 		return out;
 	}
@@ -408,48 +409,58 @@ namespace sr {
 		return static_cast<int>((a << 24) | (b << 16) | (g << 8) | r); // rgba -> abgr
 	}
 
-	std::pair<size_t, std::array<Vertex, 4>> Renderer::clipTriangle(const Vertex& v1, const Vertex& v2, const Vertex& v3) const {
-		const bool insideV1 = -v1.getPosition().w <= v1.getPosition().z;
-		const bool insideV2 = -v2.getPosition().w <= v2.getPosition().z;
-		const bool insideV3 = -v3.getPosition().w <= v3.getPosition().z;
+	std::pair<size_t, std::array<Vertex, 6>> Renderer::clipTriangle(const Vertex& v1, const Vertex& v2, const Vertex& v3) const {
+		constexpr float kMinW = 1e-6f;
+		const auto& p1 = v1.getPosition();
+		const auto& p2 = v2.getPosition();
+		const auto& p3 = v3.getPosition();
 
-		int inCount = insideV1 + insideV2 + insideV3;
-
-
-		if(inCount == 3) return std::make_pair<size_t, std::array<Vertex, 4>>(1, {v1, v2, v3});
-		if(inCount == 0) return std::make_pair<size_t, std::array<Vertex, 4>>(0, {});
-
-		if (inCount == 1) {
-			const Vertex& in = (insideV1 ? v1 : (insideV2 ? v2 : v3));
-			const Vertex& out1 = (!insideV1 ? v1 : v2);
-			const Vertex& out2 = (!insideV3 ? v3 : v2);
-			
-			auto near = (in.getPosition().z - in.getPosition().w) / 2;
-
-			auto alpha1 = -(in.getPosition().w + near) / (out1.getPosition().w - in.getPosition().w);
-			auto alpha2 = -(in.getPosition().w + near) / (out2.getPosition().w - in.getPosition().w);
-
-			auto v4 = this->lerp(out1, in, alpha1);
-			auto v5 = this->lerp(out2, in, alpha2);
-
-			return std::make_pair<size_t, std::array<Vertex, 4>>(1, {in, v4, v5});
+		// Fast path: all vertices strictly inside w >= kMinW and -w <= z <= w
+		if (p1.w >= kMinW && p2.w >= kMinW && p3.w >= kMinW &&
+			p1.z >= -p1.w && p2.z >= -p2.w && p3.z >= -p3.w &&
+			p1.z <=  p1.w && p2.z <=  p2.w && p3.z <=  p3.w) {
+			return { 3, { v1, v2, v3, {}, {}, {} } };
 		}
 
-		// inCount == 2
+		auto clipPlane = [this](const std::array<Vertex, 6>& inVerts, size_t inCount,
+		                        std::array<Vertex, 6>& outVerts, auto signedDist) -> size_t {
+			if (inCount < 3) return 0;
 
-		const Vertex& out = (!insideV1 ? v1 : (!insideV2 ? v2 : v3));
-		const Vertex& in1 = (insideV1 ? v1 : v2);
-		const Vertex& in2 = (insideV3 ? v3 : v2);
+			size_t outCount = 0;
+			const Vertex* prev = &inVerts[inCount - 1];
+			float prevDist = signedDist(*prev);
+			bool prevInside = prevDist >= 0.0f;
 
-		auto near = (out.getPosition().z - out.getPosition().w) / 2;
+			for (size_t i = 0; i < inCount; ++i) {
+				const Vertex& curr = inVerts[i];
+				const float currDist = signedDist(curr);
+				const bool currInside = currDist >= 0.0f;
 
-		auto alpha1 = -(in1.getPosition().w + near) / (out.getPosition().w - in1.getPosition().w);
-		auto alpha2 = -(in2.getPosition().w + near) / (out.getPosition().w - in2.getPosition().w);
+				if (currInside != prevInside) {
+					const float t = prevDist / (prevDist - currDist);
+					outVerts[outCount++] = this->lerp(curr, *prev, t);
+				}
+				if (currInside) {
+					outVerts[outCount++] = curr;
+				}
 
-		auto v4 = this->lerp(out, in1, alpha1);
-		auto v5 = this->lerp(out, in2, alpha2);
+				prev = &curr;
+				prevDist = currDist;
+				prevInside = currInside;
+			}
+			return outCount;
+		};
 
-		return std::make_pair<size_t, std::array<Vertex, 4>>(2, { in1, in2, v5, v4 });
+		std::array<Vertex, 6> bufA{ v1, v2, v3, {}, {}, {} };
+		std::array<Vertex, 6> bufB{};
+		size_t count = 3;
+
+		// Clip against w >= kMinW, near plane (z + w >= 0), and far plane (w - z >= 0)
+		count = clipPlane(bufA, count, bufB, [kMinW](const Vertex& v) { return v.getPosition().w - kMinW; });
+		count = clipPlane(bufB, count, bufA, [](const Vertex& v) { return v.getPosition().z + v.getPosition().w; });
+		count = clipPlane(bufA, count, bufB, [](const Vertex& v) { return v.getPosition().w - v.getPosition().z; });
+
+		return { count, bufB };
 	}
 
 	glm::vec3 Renderer::getSurfaceNormal(const Vertex& v1, const Vertex& v2, const Vertex& v3) const {

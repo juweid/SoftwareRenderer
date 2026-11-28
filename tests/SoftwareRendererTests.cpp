@@ -771,6 +771,101 @@ TEST(RenderPipelineTest, ClampsOutOfRangeFragmentColorsInsteadOfWrapping) {
 	EXPECT_EQ((px >> 24) & 0xFFu, 255u);
 }
 
+TEST(RenderPipelineTest, ClipsAgainstFarPlaneAndOrthographicNearPlane) {
+	auto surface = std::make_shared<sr::MemoryRenderSurface>(100, 100);
+	sr::RenderPipeline pipeline;
+	pipeline.setRenderSurface(surface);
+	pipeline.disableBackfaceCulling();
+
+	auto vs = std::make_shared<PassthroughVertexShader>();
+	auto fs = std::make_shared<SolidColorFragmentShader>(sr::vec4(0.0f, 1.0f, 0.0f, 1.0f));
+	pipeline.bindVertexShader(vs);
+	pipeline.bindFragmentShader(fs);
+
+	const std::vector<int> indices = { 0, 1, 2 };
+
+	// 1. Completely beyond far plane (z = 1.5 > w = 1.0) -> fully clipped
+	const int beyondFarVao = uploadIndexedMesh(pipeline, {
+		-0.6f, -0.6f, 1.5f,
+		 0.6f, -0.6f, 1.5f,
+		 0.0f,  0.6f, 1.5f,
+	}, indices);
+	pipeline.bindBufferArray(beyondFarVao);
+	pipeline.beginFrame();
+	pipeline.draw(sr::RenderMode::TRIANGLE, 3);
+	pipeline.endFrame();
+	EXPECT_EQ(countNonZeroPixels(*surface), 0u);
+
+	// 2. Orthographic (w == 1 for all vertices) crossing near plane (z = -2 -> z = 0)
+	// Previously divided by (out.w - in.w) == 0. Left half (x < 0) is inside z >= -1, right half (x > 0) is clipped.
+	const int orthoNearVao = uploadIndexedMesh(pipeline, {
+		-0.8f, -0.8f,  0.0f,
+		 0.8f,  0.0f, -2.0f,
+		-0.8f,  0.8f,  0.0f,
+	}, indices);
+	pipeline.bindBufferArray(orthoNearVao);
+	pipeline.beginFrame();
+	pipeline.draw(sr::RenderMode::TRIANGLE, 3);
+	pipeline.endFrame();
+	EXPECT_EQ(surface->getPixel(25, 50), kColorGreen);
+	EXPECT_EQ(surface->getPixel(75, 50), 0);
+
+	// 3. Crossing far plane (z = 0 -> z = 2): left half inside z <= 1, right half clipped
+	const int farCrossVao = uploadIndexedMesh(pipeline, {
+		-0.8f, -0.8f, 0.0f,
+		 0.8f,  0.0f, 2.0f,
+		-0.8f,  0.8f, 0.0f,
+	}, indices);
+	pipeline.bindBufferArray(farCrossVao);
+	pipeline.beginFrame();
+	pipeline.draw(sr::RenderMode::TRIANGLE, 3);
+	pipeline.endFrame();
+	EXPECT_EQ(surface->getPixel(25, 50), kColorGreen);
+	EXPECT_EQ(surface->getPixel(75, 50), 0);
+}
+
+TEST(RenderPipelineTest, InterpolatesAttributesPerspectiveCorrectly) {
+	constexpr int kSize = 100;
+	auto surface = std::make_shared<sr::MemoryRenderSurface>(kSize, kSize);
+	sr::RenderPipeline pipeline;
+	pipeline.setRenderSurface(surface);
+	pipeline.disableBackfaceCulling();
+
+	// Under makePerspectiveProjection(0.5, 100, 100), clip = (x, y, -z - 1, -z), so ndc = (x/-z, y/-z).
+	// Left edge at z=-1 (w=1, Red) projects to x_ndc=-0.5 (x=25), y_ndc in [-0.5, 0.5].
+	// Right vertex at z=-5 (w=5, Green) projects to x_ndc=+0.5 (x=75), y_ndc=0.0 (y=50).
+	const std::vector<float> positions = {
+		-0.5f, -0.5f, -1.0f,
+		 2.5f,  0.0f, -5.0f,
+		-0.5f,  0.5f, -1.0f,
+	};
+	const std::vector<float> colors = {
+		1.0f, 0.0f, 0.0f,
+		0.0f, 1.0f, 0.0f,
+		1.0f, 0.0f, 0.0f,
+	};
+	uploadIndexedMesh(pipeline, positions, { 0, 1, 2 }, &colors);
+
+	auto vs = std::make_shared<PassthroughVertexShader>();
+	vs->transform = makePerspectiveProjection(0.5f, kSize, kSize);
+	vs->readColorAttribute = true;
+	auto fs = std::make_shared<VertexColorFragmentShader>();
+	pipeline.bindVertexShader(vs);
+	pipeline.bindFragmentShader(fs);
+
+	pipeline.beginFrame();
+	pipeline.draw(sr::RenderMode::TRIANGLE, 3);
+	pipeline.endFrame();
+
+	// At screen midpoint (50, 50): perspective-correct gives R = 5/6 (~212), G = 1/6 (~42).
+	// Affine interpolation would erroneously produce R ~ 127, G ~ 127.
+	const int mid = surface->getPixel(50, 50);
+	const int r = mid & 0xFF;
+	const int g = (mid >> 8) & 0xFF;
+	EXPECT_NEAR(static_cast<double>(r), 212.5, 10.0);
+	EXPECT_NEAR(static_cast<double>(g), 42.5, 10.0);
+}
+
 // --- ModelLoader & ThreadPool Tests ---
 
 TEST(ModelLoaderTest, LoadsLfAndCrlfObjFiles) {
