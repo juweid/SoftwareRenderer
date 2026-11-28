@@ -679,6 +679,69 @@ TEST(RenderPipelineTest, InterpolatesVertexAttributesSmoothlyAcrossTriangle) {
 	EXPECT_GT(channelB(center), 50);
 }
 
+TEST(RenderPipelineTest, EarlyZSkipStillAdvancesScanlineAttributes) {
+	// Wide background gradient triangle (z = 0.5): red at bottom-left, green at bottom-right, blue at top
+	const std::vector<float> bgPositions = {
+		-0.9f, -0.9f, 0.5f,
+		 0.9f, -0.9f, 0.5f,
+		 0.0f,  0.9f, 0.5f,
+	};
+	const std::vector<float> bgColors = {
+		1.0f, 0.0f, 0.0f,
+		0.0f, 1.0f, 0.0f,
+		0.0f, 0.0f, 1.0f,
+	};
+	// Narrow closer occluder in the horizontal center (z = 0.1)
+	const std::vector<float> occluderPositions = {
+		-0.35f, -0.95f, 0.1f,
+		 0.35f, -0.95f, 0.1f,
+		 0.0f,   0.5f,  0.1f,
+	};
+	const std::vector<int> indices = { 0, 1, 2 };
+
+	auto render = [&](bool withOccluder) {
+		auto surface = std::make_shared<sr::MemoryRenderSurface>(100, 100);
+		sr::RenderPipeline pipeline;
+		pipeline.setRenderSurface(surface);
+
+		const int bgVao = uploadIndexedMesh(pipeline, bgPositions, indices, &bgColors);
+		const int occVao = uploadIndexedMesh(pipeline, occluderPositions, indices);
+
+		auto vs = std::make_shared<PassthroughVertexShader>();
+		auto whiteFs = std::make_shared<SolidColorFragmentShader>(sr::vec4(1.0f, 1.0f, 1.0f, 1.0f));
+		auto gradFs = std::make_shared<VertexColorFragmentShader>();
+		pipeline.bindVertexShader(vs);
+
+		pipeline.beginFrame();
+		if (withOccluder) {
+			vs->readColorAttribute = false;
+			pipeline.bindBufferArray(occVao);
+			pipeline.bindFragmentShader(whiteFs);
+			pipeline.draw(sr::RenderMode::TRIANGLE, 3);
+		}
+		vs->readColorAttribute = true;
+		pipeline.bindBufferArray(bgVao);
+		pipeline.bindFragmentShader(gradFs);
+		pipeline.draw(sr::RenderMode::TRIANGLE, 3);
+		pipeline.endFrame();
+
+		return surface;
+	};
+
+	const auto baseline = render(false);
+	const auto occluded = render(true);
+
+	// Center on scanline y=85 is covered by the closer white occluder
+	EXPECT_EQ(occluded->getPixel(50, 85), kColorWhite);
+
+	// Unoccluded pixels on both left (x=18) and right (x=82) of the occluder must match the unoccluded render
+	EXPECT_EQ(occluded->getPixel(18, 85), baseline->getPixel(18, 85));
+	EXPECT_EQ(occluded->getPixel(82, 85), baseline->getPixel(82, 85));
+
+	const int rightGreen = (occluded->getPixel(82, 85) >> 8) & 0xFF;
+	EXPECT_GT(rightGreen, 180);
+}
+
 // --- ModelLoader & ThreadPool Tests ---
 
 TEST(ModelLoaderTest, LoadsLfAndCrlfObjFiles) {

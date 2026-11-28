@@ -328,14 +328,17 @@ namespace sr {
 			}
 			auto xStep = 1.0f / dx * (edge2 - edge1);
 
-			auto line = edge1 + (float(xBegin) + 0.5f - edge1.getPosition().x) * xStep;
+			const float startOffset = float(xBegin) + 0.5f - edge1.getPosition().x;
+			const float dz = xStep.getPosition().z;
+			float z = edge1.getPosition().z + startOffset * dz;
 
-			for (int x = xBegin; x < xEnd ; ++x) {
+			for (int x = xBegin; x < xEnd; ++x, z += dz) {
 				// z is between -1 and 1
 
 				// Z-Test
-				if (this->zBuffer.get(x, y) < line.getPosition().z) continue;
+				if (this->zBuffer.get(x, y) < z) continue;
 
+				const auto line = edge1 + (float(x) + 0.5f - edge1.getPosition().x) * xStep;
 				auto& fs = batchContext.fs;
 
 
@@ -347,10 +350,7 @@ namespace sr {
 				int color = this->convertColor(fs->out_color);
 				
 				//fb->setPixel(x, y, color);
-				this->renderPixel(fb, batchContext, x, y, color, line.getPosition().z);
-				
-
-				line = line + xStep;
+				this->renderPixel(fb, batchContext, x, y, color, z);
 			}
 
 			edge1 = edge1 + dir1;
