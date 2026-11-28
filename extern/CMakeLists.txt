@@ -10,7 +10,7 @@ FetchContent_Declare(
 FetchContent_Declare(
 	PixelWindow
 	GIT_REPOSITORY https://github.com/juweid/PixelWindow.git
-	GIT_TAG        d70e3c17a0bb5474fd683d2ef2d3476aeb5a4127
+	GIT_TAG        51beaf91f305806ca33e6e340a31c416864fd8b2
 )
 
 FetchContent_MakeAvailable(glm PixelWindow)

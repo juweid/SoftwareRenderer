@@ -5,7 +5,10 @@ cmake_minimum_required(VERSION 3.16)
 
 project(SoftwareRenderer LANGUAGES C CXX)
 
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+set(OpenGL_GL_PREFERENCE GLVND)
 
 option(SR_BUILD_EXAMPLES "Build SoftwareRenderer example applications" ON)
 option(SR_BUILD_TESTS "Build SoftwareRenderer unit tests" OFF)
