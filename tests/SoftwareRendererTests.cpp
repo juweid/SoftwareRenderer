@@ -1,20 +1,29 @@
+#include <algorithm>
 #include <atomic>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
-#include <limits>
+#include <memory>
 #include <string>
 #include <vector>
 
+#include <glm/glm.hpp>
 #include <gtest/gtest.h>
 
-#include <SoftwareRenderer/BufferArray.h>
-#include <SoftwareRenderer/DataBuffer.h>
+#include <SoftwareRenderer/FragmentShader.h>
+#include <SoftwareRenderer/GeometryShader.h>
 #include <SoftwareRenderer/ModelLoader.h>
+#include <SoftwareRenderer/RenderPipeline.h>
+#include <SoftwareRenderer/RenderSurface.h>
 #include <SoftwareRenderer/ThreadPool.h>
-#include <SoftwareRenderer/Vertex.h>
-#include <SoftwareRenderer/ZBuffer.h>
+#include <SoftwareRenderer/VertexShader.h>
 
 namespace {
+
+constexpr int kColorRed = static_cast<int>(0xFF0000FFu);   // ABGR for (1, 0, 0, 1)
+constexpr int kColorGreen = static_cast<int>(0xFF00FF00u); // ABGR for (0, 1, 0, 1)
+constexpr int kColorBlue = static_cast<int>(0xFFFF0000u);  // ABGR for (0, 0, 1, 1)
+constexpr int kColorWhite = static_cast<int>(0xFFFFFFFFu);
 
 std::filesystem::path writeTempObjFile(const std::string& filename, const std::string& content) {
 	const auto path = std::filesystem::temp_directory_path() / filename;
@@ -23,95 +32,380 @@ std::filesystem::path writeTempObjFile(const std::string& filename, const std::s
 	return path;
 }
 
+size_t countPixelsMatching(const sr::MemoryRenderSurface& surface, int color) {
+	const auto& pixels = surface.getPixels();
+	return static_cast<size_t>(std::count(pixels.begin(), pixels.end(), color));
+}
+
+size_t countNonZeroPixels(const sr::MemoryRenderSurface& surface) {
+	const auto& pixels = surface.getPixels();
+	return static_cast<size_t>(std::count_if(pixels.begin(), pixels.end(), [](int c) { return c != 0; }));
+}
+
+glm::mat4 makePerspectiveProjection(float nearPlane, int width, int height) {
+	glm::mat4 mat{ 0.0f };
+	mat[0][0] = static_cast<float>(height) / static_cast<float>(width);
+	mat[1][1] = 1.0f;
+	mat[2][2] = -1.0f;
+	mat[3][2] = -2.0f * nearPlane;
+	mat[2][3] = -1.0f;
+	return mat;
+}
+
+class PassthroughVertexShader : public sr::VertexShader {
+public:
+	glm::mat4 transform{ 1.0f };
+	bool readColorAttribute = false;
+
+	void main() override {
+		const auto pos = this->getVertexAttribute<3>(0);
+		this->out_position = this->transform * sr::vec4(pos, 1.0f);
+		if (this->readColorAttribute) {
+			this->out_color = sr::vec4(this->getVertexAttribute<3>(1), 1.0f);
+		}
+	}
+};
+
+class SolidColorFragmentShader : public sr::FragmentShader {
+public:
+	sr::vec4 color;
+
+	explicit SolidColorFragmentShader(sr::vec4 c) : color(c) {}
+
+protected:
+	void main() override {
+		this->out_color = this->color;
+	}
+
+	std::unique_ptr<sr::FragmentShader> clone() const override {
+		return std::make_unique<SolidColorFragmentShader>(*this);
+	}
+};
+
+class VertexColorFragmentShader : public sr::FragmentShader {
+protected:
+	void main() override {
+		this->out_color = this->in_color;
+	}
+
+	std::unique_ptr<sr::FragmentShader> clone() const override {
+		return std::make_unique<VertexColorFragmentShader>(*this);
+	}
+};
+
+class OverrideColorGeometryShader : public sr::GeometryShader {
+public:
+	sr::vec4 overrideColor;
+
+	explicit OverrideColorGeometryShader(sr::vec4 c) : overrideColor(c) {}
+
+protected:
+	void main() override {
+		this->out_positions = this->in_positions;
+		this->out_normals = this->in_normals;
+		this->out_colors = { this->overrideColor, this->overrideColor, this->overrideColor };
+	}
+
+	std::unique_ptr<sr::GeometryShader> clone() const override {
+		return std::make_unique<OverrideColorGeometryShader>(*this);
+	}
+};
+
+int uploadIndexedMesh(sr::RenderPipeline& pipeline,
+                      const std::vector<float>& positions,
+                      const std::vector<int>& indices,
+                      const std::vector<float>* colors = nullptr) {
+	const int vao = pipeline.createBufferArray();
+	pipeline.bindBufferArray(vao);
+
+	const int posBuf = pipeline.bufferFloatData<3>(positions);
+	pipeline.storeBufferInBufferArray(0, posBuf);
+
+	if (colors != nullptr) {
+		const int colorBuf = pipeline.bufferFloatData<3>(*colors);
+		pipeline.storeBufferInBufferArray(1, colorBuf);
+	}
+
+	const int idxBuf = pipeline.createIndexBuffer(indices);
+	pipeline.bindIndexBuffer(idxBuf);
+	return vao;
+}
+
 } // namespace
 
-TEST(ZBufferTest, InitializesToInfinityAndUpdatesDepth) {
-	sr::ZBuffer zbuf(4, 3);
-	EXPECT_EQ(zbuf.getWidth(), 4);
-	EXPECT_EQ(zbuf.getHeight(), 3);
-	EXPECT_EQ(zbuf.get(0, 0), std::numeric_limits<float>::infinity());
-	EXPECT_EQ(zbuf.get(3, 2), std::numeric_limits<float>::infinity());
+// --- Headless Rendering Tests ---
 
-	zbuf.set(2, 1, 0.25f);
-	EXPECT_FLOAT_EQ(zbuf.get(2, 1), 0.25f);
+TEST(RenderPipelineTest, RasterizesTriangleWithExpectedColorAndArea) {
+	auto surface = std::make_shared<sr::MemoryRenderSurface>(100, 100);
+	sr::RenderPipeline pipeline;
+	pipeline.setRenderSurface(surface);
 
-	zbuf.reset();
-	EXPECT_EQ(zbuf.get(2, 1), std::numeric_limits<float>::infinity());
+	// CCW triangle in NDC: base spans [-0.5, 0.5] (50 px), height spans [-0.5, 0.5] (50 px) -> area ~ 1250 px
+	const std::vector<float> positions = {
+		-0.5f, -0.5f, 0.0f,
+		 0.5f, -0.5f, 0.0f,
+		 0.0f,  0.5f, 0.0f,
+	};
+	const std::vector<int> indices = { 0, 1, 2 };
+	uploadIndexedMesh(pipeline, positions, indices);
+
+	auto vs = std::make_shared<PassthroughVertexShader>();
+	auto fs = std::make_shared<SolidColorFragmentShader>(sr::vec4(1.0f, 0.0f, 0.0f, 1.0f));
+	pipeline.bindVertexShader(vs);
+	pipeline.bindFragmentShader(fs);
+
+	pipeline.beginFrame();
+	pipeline.draw(sr::RenderMode::TRIANGLE, 3);
+	pipeline.endFrame();
+
+	// Center pixel (50, 50) lies strictly inside the triangle; corners lie outside
+	EXPECT_EQ(surface->getPixel(50, 50), kColorRed);
+	EXPECT_EQ(surface->getPixel(0, 0), 0);
+	EXPECT_EQ(surface->getPixel(99, 99), 0);
+
+	const size_t redPixels = countPixelsMatching(*surface, kColorRed);
+	EXPECT_NEAR(static_cast<double>(redPixels), 1250.0, 100.0);
 }
 
-TEST(ZBufferTest, ResizeUpdatesDimensionsAndResets) {
-	sr::ZBuffer zbuf(2, 2);
-	zbuf.set(1, 1, 0.5f);
+TEST(RenderPipelineTest, ZBufferOcclusionIsIndependentOfDrawOrder) {
+	// Near red triangle (z = 0.2) covers center; far blue triangle (z = 0.8) covers a larger region
+	const std::vector<float> nearPositions = {
+		-0.4f, -0.4f, 0.2f,
+		 0.4f, -0.4f, 0.2f,
+		 0.0f,  0.4f, 0.2f,
+	};
+	const std::vector<float> farPositions = {
+		-0.9f, -0.9f, 0.8f,
+		 0.9f, -0.9f, 0.8f,
+		 0.0f,  0.9f, 0.8f,
+	};
+	const std::vector<int> indices = { 0, 1, 2 };
 
-	zbuf.resize(8, 6);
-	EXPECT_EQ(zbuf.getWidth(), 8);
-	EXPECT_EQ(zbuf.getHeight(), 6);
-	EXPECT_EQ(zbuf.get(1, 1), std::numeric_limits<float>::infinity());
-	EXPECT_EQ(zbuf.get(7, 5), std::numeric_limits<float>::infinity());
+	for (bool drawFarFirst : { true, false }) {
+		auto surface = std::make_shared<sr::MemoryRenderSurface>(100, 100);
+		sr::RenderPipeline pipeline;
+		pipeline.setRenderSurface(surface);
+
+		const int nearVao = uploadIndexedMesh(pipeline, nearPositions, indices);
+		const int farVao = uploadIndexedMesh(pipeline, farPositions, indices);
+
+		auto vs = std::make_shared<PassthroughVertexShader>();
+		auto redFs = std::make_shared<SolidColorFragmentShader>(sr::vec4(1.0f, 0.0f, 0.0f, 1.0f));
+		auto blueFs = std::make_shared<SolidColorFragmentShader>(sr::vec4(0.0f, 0.0f, 1.0f, 1.0f));
+		pipeline.bindVertexShader(vs);
+
+		pipeline.beginFrame();
+		if (drawFarFirst) {
+			pipeline.bindBufferArray(farVao);
+			pipeline.bindFragmentShader(blueFs);
+			pipeline.draw(sr::RenderMode::TRIANGLE, 3);
+
+			pipeline.bindBufferArray(nearVao);
+			pipeline.bindFragmentShader(redFs);
+			pipeline.draw(sr::RenderMode::TRIANGLE, 3);
+		} else {
+			pipeline.bindBufferArray(nearVao);
+			pipeline.bindFragmentShader(redFs);
+			pipeline.draw(sr::RenderMode::TRIANGLE, 3);
+
+			pipeline.bindBufferArray(farVao);
+			pipeline.bindFragmentShader(blueFs);
+			pipeline.draw(sr::RenderMode::TRIANGLE, 3);
+		}
+		pipeline.endFrame();
+
+		// Overlapping center must always be red; lower-left inside far triangle only must be blue
+		EXPECT_EQ(surface->getPixel(50, 50), kColorRed) << "drawFarFirst=" << drawFarFirst;
+		EXPECT_EQ(surface->getPixel(20, 85), kColorBlue) << "drawFarFirst=" << drawFarFirst;
+	}
 }
 
-TEST(DataBufferTest, ReadsFloatAndIntegerAttributes) {
-	sr::FloatDataBuffer<3> positions({
-		1.0f, 2.0f, 3.0f,
-		4.0f, 5.0f, 6.0f
-	});
-	ASSERT_EQ(positions.getAttributeCount(), 2u);
+TEST(RenderPipelineTest, BackfaceCullingSkipsClockwiseTriangles) {
+	auto surface = std::make_shared<sr::MemoryRenderSurface>(80, 80);
+	sr::RenderPipeline pipeline;
+	pipeline.setRenderSurface(surface);
 
-	const auto v0 = positions.getVertexAttribute(0);
-	const auto v1 = positions.getVertexAttribute(1);
-	EXPECT_FLOAT_EQ(v0.x, 1.0f);
-	EXPECT_FLOAT_EQ(v0.y, 2.0f);
-	EXPECT_FLOAT_EQ(v0.z, 3.0f);
-	EXPECT_FLOAT_EQ(v1.x, 4.0f);
-	EXPECT_FLOAT_EQ(v1.y, 5.0f);
-	EXPECT_FLOAT_EQ(v1.z, 6.0f);
+	// Clockwise (back-facing) triangle in NDC
+	const std::vector<float> positions = {
+		-0.5f, -0.5f, 0.0f,
+		 0.0f,  0.5f, 0.0f,
+		 0.5f, -0.5f, 0.0f,
+	};
+	const std::vector<int> indices = { 0, 1, 2 };
+	uploadIndexedMesh(pipeline, positions, indices);
 
-	sr::IntegerDataBuffer<3> indices({ 0, 1, 2, 2, 3, 0 });
-	ASSERT_EQ(indices.getAttributeCount(), 2u);
-	const auto tri1 = indices.getVertexAttribute(1);
-	EXPECT_EQ(tri1.x, 2);
-	EXPECT_EQ(tri1.y, 3);
-	EXPECT_EQ(tri1.z, 0);
+	auto vs = std::make_shared<PassthroughVertexShader>();
+	auto fs = std::make_shared<SolidColorFragmentShader>(sr::vec4(1.0f, 0.0f, 0.0f, 1.0f));
+	pipeline.bindVertexShader(vs);
+	pipeline.bindFragmentShader(fs);
+
+	pipeline.enableBackfaceCulling();
+	pipeline.beginFrame();
+	pipeline.draw(sr::RenderMode::TRIANGLE, 3);
+	pipeline.endFrame();
+	EXPECT_EQ(countNonZeroPixels(*surface), 0u);
+
+	pipeline.disableBackfaceCulling();
+	pipeline.beginFrame();
+	pipeline.draw(sr::RenderMode::TRIANGLE, 3);
+	pipeline.endFrame();
+	EXPECT_GT(countPixelsMatching(*surface, kColorRed), 500u);
 }
 
-TEST(BufferArrayTest, StoresAttributeAndIndexBuffers) {
-	sr::BufferArray vao;
-	EXPECT_FALSE(vao.hasIndexBuffer());
+TEST(RenderPipelineTest, ClipsTrianglesAgainstNearPlane) {
+	constexpr int kSize = 100;
+	auto surface = std::make_shared<sr::MemoryRenderSurface>(kSize, kSize);
+	sr::RenderPipeline pipeline;
+	pipeline.setRenderSurface(surface);
+	pipeline.disableBackfaceCulling();
 
-	vao.storeInAttributeList(0, 7);
-	vao.storeInAttributeList(1, 42);
-	EXPECT_EQ(vao.getBufferID(0), 7);
-	EXPECT_EQ(vao.getBufferID(1), 42);
+	auto vs = std::make_shared<PassthroughVertexShader>();
+	vs->transform = makePerspectiveProjection(0.5f, kSize, kSize);
+	auto fs = std::make_shared<SolidColorFragmentShader>(sr::vec4(0.0f, 1.0f, 0.0f, 1.0f));
+	pipeline.bindVertexShader(vs);
+	pipeline.bindFragmentShader(fs);
 
-	vao.setIndexBuffer(3);
-	EXPECT_TRUE(vao.hasIndexBuffer());
-	EXPECT_EQ(vao.getIndexBuffer(), 3);
+	const std::vector<int> indices = { 0, 1, 2 };
+
+	// Case 1: All 3 vertices behind the near plane (z > -0.5) -> fully clipped
+	const int outsideVao = uploadIndexedMesh(pipeline, {
+		-0.5f, -0.5f, -0.1f,
+		 0.5f, -0.5f, -0.1f,
+		 0.0f,  0.5f, -0.1f,
+	}, indices);
+
+	pipeline.bindBufferArray(outsideVao);
+	pipeline.beginFrame();
+	pipeline.draw(sr::RenderMode::TRIANGLE, 3);
+	pipeline.endFrame();
+	EXPECT_EQ(countNonZeroPixels(*surface), 0u);
+
+	// Case 2: 1 vertex inside (z = -2.0), 2 vertices behind near plane (z = -0.1) -> 1 clipped triangle
+	const int oneInsideVao = uploadIndexedMesh(pipeline, {
+		-1.0f, -1.0f, -0.1f,
+		 1.0f, -1.0f, -0.1f,
+		 0.0f,  0.5f, -2.0f,
+	}, indices);
+
+	pipeline.bindBufferArray(oneInsideVao);
+	pipeline.beginFrame();
+	pipeline.draw(sr::RenderMode::TRIANGLE, 3);
+	pipeline.endFrame();
+	EXPECT_GT(countPixelsMatching(*surface, kColorGreen), 0u);
+
+	// Case 3: 2 vertices inside (z = -2.0), 1 vertex behind near plane (z = -0.1) -> 2 clipped triangles
+	const int twoInsideVao = uploadIndexedMesh(pipeline, {
+		-1.0f, -0.5f, -2.0f,
+		 1.0f, -0.5f, -2.0f,
+		 0.0f,  1.0f, -0.1f,
+	}, indices);
+
+	pipeline.bindBufferArray(twoInsideVao);
+	pipeline.beginFrame();
+	pipeline.draw(sr::RenderMode::TRIANGLE, 3);
+	pipeline.endFrame();
+	EXPECT_GT(countPixelsMatching(*surface, kColorGreen), 0u);
 }
 
-TEST(VertexTest, ArithmeticOperators) {
-	sr::Vertex a{ { 1.0f, 2.0f, 3.0f, 1.0f }, { 0.2f, 0.4f, 0.6f, 1.0f }, { 0.0f, 1.0f, 0.0f } };
-	sr::Vertex b{ { 4.0f, 5.0f, 6.0f, 1.0f }, { 0.8f, 0.6f, 0.4f, 0.0f }, { 1.0f, 0.0f, 0.0f } };
+TEST(RenderPipelineTest, ExecutesVertexGeometryAndFragmentShadersEndToEnd) {
+	auto surface = std::make_shared<sr::MemoryRenderSurface>(80, 80);
+	sr::RenderPipeline pipeline;
+	pipeline.setRenderSurface(surface);
 
-	const auto sum = a + b;
-	EXPECT_FLOAT_EQ(sum.getPosition().x, 5.0f);
-	EXPECT_FLOAT_EQ(sum.getPosition().y, 7.0f);
-	EXPECT_FLOAT_EQ(sum.getPosition().z, 9.0f);
-	EXPECT_FLOAT_EQ(sum.getNormal().x, 1.0f);
-	EXPECT_FLOAT_EQ(sum.getNormal().y, 1.0f);
+	const std::vector<float> positions = {
+		-0.6f, -0.6f, 0.0f,
+		 0.6f, -0.6f, 0.0f,
+		 0.0f,  0.6f, 0.0f,
+	};
+	const std::vector<float> vertexColors = {
+		1.0f, 0.0f, 0.0f,
+		1.0f, 0.0f, 0.0f,
+		1.0f, 0.0f, 0.0f,
+	};
+	const std::vector<int> indices = { 0, 1, 2 };
+	uploadIndexedMesh(pipeline, positions, indices, &vertexColors);
 
-	const auto diff = b - a;
-	EXPECT_FLOAT_EQ(diff.getPosition().x, 3.0f);
-	EXPECT_FLOAT_EQ(diff.getPosition().y, 3.0f);
-	EXPECT_FLOAT_EQ(diff.getPosition().z, 3.0f);
+	auto vs = std::make_shared<PassthroughVertexShader>();
+	vs->readColorAttribute = true;
+	auto fs = std::make_shared<VertexColorFragmentShader>();
+	pipeline.bindVertexShader(vs);
+	pipeline.bindFragmentShader(fs);
 
-	const auto neg = -a;
-	EXPECT_FLOAT_EQ(neg.getPosition().x, -1.0f);
-	EXPECT_FLOAT_EQ(neg.getNormal().y, -1.0f);
+	// Without geometry shader, vertex color (red) flows to fragment shader
+	pipeline.beginFrame();
+	pipeline.draw(sr::RenderMode::TRIANGLE, 3);
+	pipeline.endFrame();
+	EXPECT_EQ(surface->getPixel(40, 40), kColorRed);
 
-	const auto scaled = 2.0f * a;
-	EXPECT_FLOAT_EQ(scaled.getPosition().y, 4.0f);
-	EXPECT_FLOAT_EQ(scaled.getColor().z, 1.2f);
+	// With geometry shader overriding color to green, output becomes green
+	auto gs = std::make_shared<OverrideColorGeometryShader>(sr::vec4(0.0f, 1.0f, 0.0f, 1.0f));
+	pipeline.bindGeometryShader(gs);
+
+	pipeline.beginFrame();
+	pipeline.draw(sr::RenderMode::TRIANGLE, 3);
+	pipeline.endFrame();
+	EXPECT_EQ(surface->getPixel(40, 40), kColorGreen);
 }
+
+TEST(RenderPipelineTest, WireframeModeDrawsEdgesWithoutFillingInterior) {
+	auto surface = std::make_shared<sr::MemoryRenderSurface>(100, 100);
+	sr::RenderPipeline pipeline;
+	pipeline.setRenderSurface(surface);
+
+	const std::vector<float> positions = {
+		-0.6f, -0.6f, 0.0f,
+		 0.6f, -0.6f, 0.0f,
+		 0.0f,  0.6f, 0.0f,
+	};
+	const std::vector<int> indices = { 0, 1, 2 };
+	uploadIndexedMesh(pipeline, positions, indices);
+
+	auto vs = std::make_shared<PassthroughVertexShader>();
+	auto fs = std::make_shared<SolidColorFragmentShader>(sr::vec4(1.0f, 0.0f, 0.0f, 1.0f));
+	pipeline.bindVertexShader(vs);
+	pipeline.bindFragmentShader(fs);
+
+	pipeline.beginFrame();
+	pipeline.draw(sr::RenderMode::TRIANGLE_WIREFRAME, 3);
+	pipeline.endFrame();
+
+	// Center interior stays empty, while white wireframe edge pixels are drawn
+	EXPECT_EQ(surface->getPixel(50, 50), 0);
+	EXPECT_GT(countPixelsMatching(*surface, kColorWhite), 100u);
+}
+
+TEST(RenderPipelineTest, HandlesDynamicSurfaceResizeBetweenFrames) {
+	auto surface = std::make_shared<sr::MemoryRenderSurface>(64, 64);
+	sr::RenderPipeline pipeline;
+	pipeline.setRenderSurface(surface);
+
+	const std::vector<float> positions = {
+		-0.5f, -0.5f, 0.0f,
+		 0.5f, -0.5f, 0.0f,
+		 0.0f,  0.5f, 0.0f,
+	};
+	const std::vector<int> indices = { 0, 1, 2 };
+	uploadIndexedMesh(pipeline, positions, indices);
+
+	auto vs = std::make_shared<PassthroughVertexShader>();
+	auto fs = std::make_shared<SolidColorFragmentShader>(sr::vec4(0.0f, 0.0f, 1.0f, 1.0f));
+	pipeline.bindVertexShader(vs);
+	pipeline.bindFragmentShader(fs);
+
+	pipeline.beginFrame();
+	pipeline.draw(sr::RenderMode::TRIANGLE, 3);
+	pipeline.endFrame();
+	EXPECT_EQ(surface->getPixel(32, 32), kColorBlue);
+
+	surface->resize(128, 96);
+	pipeline.beginFrame();
+	pipeline.draw(sr::RenderMode::TRIANGLE, 3);
+	pipeline.endFrame();
+	EXPECT_EQ(surface->getPixel(64, 48), kColorBlue);
+	EXPECT_EQ(surface->getPixel(0, 0), 0);
+}
+
+// --- ModelLoader & ThreadPool Tests ---
 
 TEST(ModelLoaderTest, LoadsLfAndCrlfObjFiles) {
 	const std::string lfObj =
@@ -145,7 +439,7 @@ TEST(ModelLoaderTest, LoadsLfAndCrlfObjFiles) {
 
 	EXPECT_EQ(lfPos.size(), 9u);
 	EXPECT_EQ(lfInd, (std::vector<int>{ 0, 1, 2 }));
-	EXPECT_FLOAT_EQ(lfPos[1], 1.0f); // normalized by max abs coordinate (2.0)
+	EXPECT_FLOAT_EQ(lfPos[1], 1.0f);
 
 	EXPECT_EQ(crlfPos, lfPos);
 	EXPECT_EQ(crlfInd, lfInd);
@@ -204,4 +498,3 @@ TEST(ThreadPoolTest, DeactivateDefersJobsUntilActivated) {
 	EXPECT_EQ(counter.load(), 20);
 	EXPECT_FALSE(pool.isBusy());
 }
-
