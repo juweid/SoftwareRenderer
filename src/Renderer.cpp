@@ -502,52 +502,44 @@ namespace sr {
 		if (fb == nullptr) return;
 
 
+		struct WaitIdleGuard {
+			ThreadPool<16>& pool;
+			~WaitIdleGuard() { pool.waitIdle(); }
+		};
+
 		if (mode == RenderMode::TRIANGLE) {
-			// Insert Multithreading
-			//this->renderIndexedTriangleBatch(vertices, indices, 0, indices.getAttributeCount());
+			constexpr size_t maxBatchSize = 100;
+			const size_t total = indices.getAttributeCount();
+			const size_t batches = total / maxBatchSize;
+			const size_t mainBatchSize = total - batches * maxBatchSize;
 
-			
-			int maxBatchSize = 100;
-			int batches = indices.getAttributeCount() / maxBatchSize;
-			auto mainBatchSize = indices.getAttributeCount() - size_t(batches) * maxBatchSize;
+			WaitIdleGuard waitGuard{ this->renderPool };
 
-			auto batchRunner = [this, &vertices, &indices](int batchBegin, int batchSize) {
-				for (int i = 0; i < 1; ++i) {
-					this->renderIndexedTriangleBatch(vertices, indices, batchBegin, batchSize);
-				}
-			};
-
-			for (int i = 0; i < batches; ++i) {
-				this->renderPool.addJob([i, maxBatchSize, &batchRunner] {
-					batchRunner(i * maxBatchSize, maxBatchSize);
+			for (size_t i = 0; i < batches; ++i) {
+				const size_t batchBegin = i * maxBatchSize;
+				this->renderPool.addJob([this, &vertices, &indices, batchBegin] {
+					this->renderIndexedTriangleBatch(vertices, indices, batchBegin, maxBatchSize);
 				});
 			}
 
-			batchRunner(batches * maxBatchSize, mainBatchSize); // Run the rest of the work on the main thread
-			this->renderPool.waitIdle();
-			
-
+			this->renderIndexedTriangleBatch(vertices, indices, batches * maxBatchSize, mainBatchSize);
 		}
 		else if (mode == RenderMode::TRIANGLE_WIREFRAME) {
-			int maxBatchSize = 2500;
-			int batches = indices.getAttributeCount() / maxBatchSize;
-			auto mainBatchSize = indices.getAttributeCount() - size_t(batches) * maxBatchSize;
-			
-			auto batchRunner = [this, &vertices, &indices](int batchBegin, int batchSize) {
-				for (int i = 0; i < 1; ++i) {
-					this->renderIndexedTriangleWireframeBatch(vertices, indices, batchBegin, batchSize);
-				}
-			};
+			constexpr size_t maxBatchSize = 2500;
+			const size_t total = indices.getAttributeCount();
+			const size_t batches = total / maxBatchSize;
+			const size_t mainBatchSize = total - batches * maxBatchSize;
 
-			for (int i = 0; i < batches; ++i) {
-				this->renderPool.addJob([i, maxBatchSize, &batchRunner] {
-					batchRunner(i * maxBatchSize, maxBatchSize);
+			WaitIdleGuard waitGuard{ this->renderPool };
+
+			for (size_t i = 0; i < batches; ++i) {
+				const size_t batchBegin = i * maxBatchSize;
+				this->renderPool.addJob([this, &vertices, &indices, batchBegin] {
+					this->renderIndexedTriangleWireframeBatch(vertices, indices, batchBegin, maxBatchSize);
 				});
 			}
 
-			batchRunner(batches * maxBatchSize, mainBatchSize); // Run the rest of the work on the main thread
-			this->renderPool.waitIdle();
-
+			this->renderIndexedTriangleWireframeBatch(vertices, indices, batches * maxBatchSize, mainBatchSize);
 		}
 	}
 

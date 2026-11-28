@@ -912,6 +912,46 @@ TEST(ModelLoaderTest, HandlesInvalidAndMissingFiles) {
 	const auto badPath = writeTempObjFile("sr_test_bad.obj", "v 1 2\n");
 	EXPECT_FALSE(sr::loadObj(badPath.string()).has_value());
 	std::filesystem::remove(badPath);
+
+	// Non-numeric vertex coordinate must return empty optional instead of throwing
+	const auto badFloatPath = writeTempObjFile("sr_test_bad_float.obj", "v abc 1 2\n");
+	EXPECT_FALSE(sr::loadObj(badFloatPath.string()).has_value());
+	std::filesystem::remove(badFloatPath);
+
+	// Non-numeric face index must return empty optional instead of throwing
+	const auto badFacePath = writeTempObjFile("sr_test_bad_face.obj",
+		"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 xyz\n");
+	EXPECT_FALSE(sr::loadObj(badFacePath.string()).has_value());
+	std::filesystem::remove(badFacePath);
+
+	// Out-of-bounds and zero face indices must be rejected
+	const auto oobFacePath = writeTempObjFile("sr_test_oob_face.obj",
+		"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 99\n");
+	EXPECT_FALSE(sr::loadObj(oobFacePath.string()).has_value());
+	std::filesystem::remove(oobFacePath);
+
+	const auto zeroFacePath = writeTempObjFile("sr_test_zero_face.obj",
+		"v 0 0 0\nv 1 0 0\nv 0 1 0\nf 0 1 2\n");
+	EXPECT_FALSE(sr::loadObj(zeroFacePath.string()).has_value());
+	std::filesystem::remove(zeroFacePath);
+}
+
+TEST(ModelLoaderTest, ParsesSlashedAndRelativeObjFaceIndices) {
+	const std::string objContent =
+		"v 0 1 0\n"
+		"v -1 -1 0\n"
+		"v 1 -1 0\n"
+		"f 1/1/1 2//2 3/3\n"
+		"f -3/-1/-1 -2//-2 -1\n";
+
+	const auto path = writeTempObjFile("sr_test_slashed.obj", objContent);
+	const auto model = sr::loadObj(path.string());
+	std::filesystem::remove(path);
+
+	ASSERT_TRUE(model.has_value());
+	const auto& [positions, indices] = model.value();
+	EXPECT_EQ(positions.size(), 9u);
+	EXPECT_EQ(indices, (std::vector<int>{ 0, 1, 2, 0, 1, 2 }));
 }
 
 TEST(ModelLoaderTest, LoadsBundledTeapotAsset) {

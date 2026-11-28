@@ -1,9 +1,42 @@
 #include "SoftwareRenderer/ModelLoader.h"
 
 #include <cmath>
+#include <exception>
 #include <fstream>
 
 namespace sr {
+
+	namespace {
+
+		bool parseFloatToken(const std::string& token, float& out) {
+			try {
+				size_t consumed = 0;
+				out = std::stof(token, &consumed);
+				return consumed == token.size() && std::isfinite(out);
+			}
+			catch (const std::exception&) {
+				return false;
+			}
+		}
+
+		bool parseFaceVertexIndex(const std::string& token, size_t currentVertexCount, int& out) {
+			const auto slashPos = token.find('/');
+			const std::string indexStr = (slashPos == std::string::npos) ? token : token.substr(0, slashPos);
+			if (indexStr.empty()) return false;
+
+			try {
+				size_t consumed = 0;
+				const int rawIndex = std::stoi(indexStr, &consumed);
+				if (consumed != indexStr.size() || rawIndex == 0) return false;
+				out = (rawIndex > 0) ? (rawIndex - 1) : (static_cast<int>(currentVertexCount) + rawIndex);
+				return true;
+			}
+			catch (const std::exception&) {
+				return false;
+			}
+		}
+
+	} // namespace
 
 	void normalize(std::vector<float>& data) {
 		float biggest = 0.0f;
@@ -51,22 +84,38 @@ namespace sr {
 				if (split[0].compare("v") == 0) {
 					if (split.size() != 4)
 						return {}; // File corrupt
-					positions.push_back(std::stof(split[1]));
-					positions.push_back(std::stof(split[2]));
-					positions.push_back(std::stof(split[3]));
+					float x = 0.0f, y = 0.0f, z = 0.0f;
+					if (!parseFloatToken(split[1], x) || !parseFloatToken(split[2], y) || !parseFloatToken(split[3], z))
+						return {};
+					positions.push_back(x);
+					positions.push_back(y);
+					positions.push_back(z);
 				}
 				else if (split[0].compare("f") == 0) {
 					if (split.size() != 4)
 						return {}; // File corrupt
-					indices.push_back(std::stoi(split[1]) - 1);
-					indices.push_back(std::stoi(split[2]) - 1);
-					indices.push_back(std::stoi(split[3]) - 1);
+					const size_t currentVertexCount = positions.size() / 3;
+					int i0 = 0, i1 = 0, i2 = 0;
+					if (!parseFaceVertexIndex(split[1], currentVertexCount, i0) ||
+						!parseFaceVertexIndex(split[2], currentVertexCount, i1) ||
+						!parseFaceVertexIndex(split[3], currentVertexCount, i2))
+						return {};
+					indices.push_back(i0);
+					indices.push_back(i1);
+					indices.push_back(i2);
 				}
 			}
 		}
 
 
 		input.close();
+
+		const size_t vertexCount = positions.size() / 3;
+		for (int idx : indices) {
+			if (idx < 0 || static_cast<size_t>(idx) >= vertexCount)
+				return {};
+		}
+
 		normalize(positions);
 
 		//for (auto x : indices) std::cout << x << std::endl;
