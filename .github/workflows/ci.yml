@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows (MSVC)
+            os: windows-latest
+            build_type: Release
+            extra_cmake_args: ""
+          - name: Ubuntu (GCC)
+            os: ubuntu-latest
+            cc: gcc
+            cxx: g++
+            build_type: Release
+            extra_cmake_args: "-DGLFW_BUILD_WAYLAND=OFF"
+          - name: Ubuntu (Clang)
+            os: ubuntu-latest
+            cc: clang
+            cxx: clang++
+            build_type: Release
+            extra_cmake_args: "-DGLFW_BUILD_WAYLAND=OFF"
+          - name: macOS (AppleClang)
+            os: macos-latest
+            build_type: Release
+            extra_cmake_args: ""
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Linux X11 / OpenGL dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libx11-dev \
+            libxrandr-dev \
+            libxinerama-dev \
+            libxcursor-dev \
+            libxi-dev \
+            libgl1-mesa-dev
+
+      - name: Configure CMake
+        env:
+          CC: ${{ matrix.cc }}
+          CXX: ${{ matrix.cxx }}
+        run: >
+          cmake -B build -S .
+          -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
+          -DSR_BUILD_EXAMPLES=ON
+          -DSR_BUILD_TESTS=ON
+          ${{ matrix.extra_cmake_args }}
+
+      - name: Build
+        run: cmake --build build --config ${{ matrix.build_type }} --parallel
+
+      - name: Run Unit Tests
+        run: ctest --test-dir build -C ${{ matrix.build_type }} --output-on-failure
