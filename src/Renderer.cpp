@@ -170,43 +170,37 @@ namespace sr {
 		for (size_t i = batchBegin; i < batchBegin + batchSize; ++i) {
 			auto triangleIndices = indices.getVertexAttribute(i);
 
-			std::reference_wrapper<const Vertex> v1 = vertices[triangleIndices[0]];
-			std::reference_wrapper<const Vertex> v2 = vertices[triangleIndices[1]];
-			std::reference_wrapper<const Vertex> v3 = vertices[triangleIndices[2]];
+			const auto& v1 = vertices[triangleIndices[0]];
+			const auto& v2 = vertices[triangleIndices[1]];
+			const auto& v3 = vertices[triangleIndices[2]];
 
 			auto surfaceNormal = this->getSurfaceNormal(v1, v2, v3);
 
 			// Backface culling
-			auto pos = glm::vec3(v2.get().getPosition().x, v2.get().getPosition().y, v2.get().getPosition().w);
+			auto pos = glm::vec3(v2.getPosition().x, v2.getPosition().y, v2.getPosition().w);
 			auto dp = glm::dot(surfaceNormal, -pos);
 			if (dp > 0 && backfaceCullingEnabled) continue;
 
-
 			auto& gs = renderBatchContext.gs;
-			// geometry shader
-			if (gs != nullptr) {
-				
-				gs->in_positions = { v1.get().getPosition(), v2.get().getPosition(), v3.get().getPosition() };
-				gs->in_colors = { v1.get().getColor(), v2.get().getColor(), v3.get().getColor() };
-				gs->in_normals = { v1.get().getNormal(), v2.get().getNormal(), v3.get().getNormal() };
-				gs->in_surfaceNormal = glm::vec3(-surfaceNormal.x, -surfaceNormal.y, surfaceNormal.z);
+			auto clipped = [&]() {
+				if (gs != nullptr) {
+					gs->in_positions = { v1.getPosition(), v2.getPosition(), v3.getPosition() };
+					gs->in_colors = { v1.getColor(), v2.getColor(), v3.getColor() };
+					gs->in_normals = { v1.getNormal(), v2.getNormal(), v3.getNormal() };
+					gs->in_surfaceNormal = glm::vec3(-surfaceNormal.x, -surfaceNormal.y, surfaceNormal.z);
 
-				gs->main();
+					gs->main();
 
-				const Vertex out1 = { gs->out_positions[0], gs->out_colors[0], gs->out_normals[0] };
-				const Vertex out2 = { gs->out_positions[1], gs->out_colors[1], gs->out_normals[1] };
-				const Vertex out3 = { gs->out_positions[2], gs->out_colors[2], gs->out_normals[2] };
+					const Vertex out1 = { gs->out_positions[0], gs->out_colors[0], gs->out_normals[0] };
+					const Vertex out2 = { gs->out_positions[1], gs->out_colors[1], gs->out_normals[1] };
+					const Vertex out3 = { gs->out_positions[2], gs->out_colors[2], gs->out_normals[2] };
 
-				gs->reset();
+					gs->reset();
 
-				v1 = out1;
-				v2 = out2;
-				v3 = out3;
-
-			}
-
-
-			auto clipped = this->clipTriangle(v1, v2, v3);
+					return this->clipTriangle(out1, out2, out3);
+				}
+				return this->clipTriangle(v1, v2, v3);
+			}();
 			if (clipped.first == 0) continue;
 			const auto& verts = clipped.second;
 

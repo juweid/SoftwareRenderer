@@ -345,6 +345,37 @@ TEST(RenderPipelineTest, ExecutesVertexGeometryAndFragmentShadersEndToEnd) {
 	pipeline.draw(sr::RenderMode::TRIANGLE, 3);
 	pipeline.endFrame();
 	EXPECT_EQ(surface->getPixel(40, 40), kColorGreen);
+
+	// Geometry shader modifying both vertex positions and colors across multiple triangles
+	class TranslateAndRecolorGeometryShader : public sr::GeometryShader {
+	public:
+		sr::vec4 offset;
+		sr::vec4 color;
+		TranslateAndRecolorGeometryShader(sr::vec4 o, sr::vec4 c) : offset(o), color(c) {}
+	protected:
+		void main() override {
+			for (size_t i = 0; i < 3; ++i) {
+				this->out_positions[i] = this->in_positions[i] + this->offset;
+				this->out_colors[i] = this->color;
+				this->out_normals[i] = this->in_normals[i];
+			}
+		}
+		std::unique_ptr<sr::GeometryShader> clone() const override {
+			return std::make_unique<TranslateAndRecolorGeometryShader>(*this);
+		}
+	};
+
+	auto translateGs = std::make_shared<TranslateAndRecolorGeometryShader>(
+		sr::vec4(0.4f, 0.0f, 0.0f, 0.0f),
+		sr::vec4(0.0f, 0.0f, 1.0f, 1.0f));
+	pipeline.bindGeometryShader(translateGs);
+
+	pipeline.beginFrame();
+	pipeline.draw(sr::RenderMode::TRIANGLE, 3);
+	pipeline.endFrame();
+	// Triangle shifted right by +0.4 NDC (+16 px): center moved from x=40 to x=56
+	EXPECT_EQ(surface->getPixel(56, 40), kColorBlue);
+	EXPECT_EQ(surface->getPixel(20, 40), 0);
 }
 
 TEST(RenderPipelineTest, WireframeModeDrawsEdgesWithoutFillingInterior) {
