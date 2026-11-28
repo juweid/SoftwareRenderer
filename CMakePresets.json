@@ -112,6 +112,30 @@
       "name": "unix-release",
       "configurePreset": "unix-release"
     }
+  ],
+  "testPresets": [
+    {
+      "name": "windows-msvc-debug",
+      "configurePreset": "windows-msvc",
+      "configuration": "Debug",
+      "output": { "outputOnFailure": true }
+    },
+    {
+      "name": "windows-msvc-release",
+      "configurePreset": "windows-msvc",
+      "configuration": "Release",
+      "output": { "outputOnFailure": true }
+    },
+    {
+      "name": "unix-debug",
+      "configurePreset": "unix-debug",
+      "output": { "outputOnFailure": true }
+    },
+    {
+      "name": "unix-release",
+      "configurePreset": "unix-release",
+      "output": { "outputOnFailure": true }
+    }
   ]
 }
 
