@@ -1,6 +1,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <iostream>
 #include <vector>
 #include <chrono>
@@ -184,7 +185,7 @@ std::vector<float> generateNormals(const std::vector<float>& positions,const std
 	return retData;
 }
 
-int main(){
+int main(int argc, char* argv[]){
 
 
 
@@ -192,11 +193,15 @@ int main(){
 
 	// Load OBJ Model
 
-	std::string path = "../../../../examples/";
-	std::string fileName = "dragon.obj.txt";
+	std::filesystem::path modelPath = (argc > 1)
+		? std::filesystem::path(argv[1])
+		: (std::filesystem::path(SR_ASSETS_DIR) / "dragon.obj");
 
-	auto model = sr::loadObj(path + fileName);
-	if (!model.has_value()) return 0;
+	auto model = sr::loadObj(modelPath.string());
+	if (!model.has_value()) {
+		std::cerr << "Failed to load model: " << modelPath << std::endl;
+		return 1;
+	}
 	auto& [pos, ind] = model.value();
 
 	std::vector<float> positions = {
