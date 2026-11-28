@@ -583,6 +583,48 @@ TEST(RenderPipelineTest, HandlesDegenerateAndOffscreenTrianglesSafely) {
 	EXPECT_EQ(countPixelsMatching(*surface, kColorRed), 64u * 64u);
 }
 
+TEST(RenderPipelineTest, DrawReturnsSafelyWhenVertexShaderOrBufferArrayIsMissing) {
+	auto surface = std::make_shared<sr::MemoryRenderSurface>(32, 32);
+	sr::RenderPipeline pipeline;
+	pipeline.setRenderSurface(surface);
+
+	auto fs = std::make_shared<SolidColorFragmentShader>(sr::vec4(1.0f, 0.0f, 0.0f, 1.0f));
+	pipeline.bindFragmentShader(fs);
+
+	// 1. Neither vertex shader nor buffer array bound
+	pipeline.beginFrame();
+	pipeline.draw(sr::RenderMode::TRIANGLE, 3);
+	pipeline.endFrame();
+	EXPECT_EQ(countNonZeroPixels(*surface), 0u);
+
+	// 2. Vertex shader bound, but no buffer array bound (currentBufferArray == -1)
+	auto vs = std::make_shared<PassthroughVertexShader>();
+	pipeline.bindVertexShader(vs);
+	pipeline.beginFrame();
+	pipeline.draw(sr::RenderMode::TRIANGLE, 3);
+	pipeline.endFrame();
+	EXPECT_EQ(countNonZeroPixels(*surface), 0u);
+
+	// 3. Buffer array bound, but vertex shader unbound/expired
+	uploadIndexedMesh(pipeline, {
+		-0.5f, -0.5f, 0.0f,
+		 0.5f, -0.5f, 0.0f,
+		 0.0f,  0.5f, 0.0f,
+	}, { 0, 1, 2 });
+	pipeline.bindVertexShader(std::weak_ptr<sr::VertexShader>{});
+	pipeline.beginFrame();
+	pipeline.draw(sr::RenderMode::TRIANGLE, 3);
+	pipeline.endFrame();
+	EXPECT_EQ(countNonZeroPixels(*surface), 0u);
+
+	// 4. Both bound, but zero vertex count
+	pipeline.bindVertexShader(vs);
+	pipeline.beginFrame();
+	pipeline.draw(sr::RenderMode::TRIANGLE, 0);
+	pipeline.endFrame();
+	EXPECT_EQ(countNonZeroPixels(*surface), 0u);
+}
+
 TEST(RenderPipelineTest, InterpolatesVertexAttributesSmoothlyAcrossTriangle) {
 	auto surface = std::make_shared<sr::MemoryRenderSurface>(100, 100);
 	sr::RenderPipeline pipeline;

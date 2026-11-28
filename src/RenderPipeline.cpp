@@ -66,19 +66,19 @@ namespace sr {
 	}
 
 	void RenderPipeline::draw(RenderMode mode, int vertexCount) {
-		// Test if VertexShader is present
+		// Test if VertexShader and BufferArray are valid
 		auto vs = this->vertexShader.lock();
-		if (vs == nullptr && currentBufferArray != -1) return;
+		if (vs == nullptr || this->currentBufferArray < 0 || static_cast<size_t>(this->currentBufferArray) >= this->bufferArrays.size() || vertexCount <= 0) return;
 
 		// setze buffer...
 		vs->bufferArray = this->bufferArrays[this->currentBufferArray];
 		vs->bufferManager = this->bufferManager;
 		
 		std::vector<Vertex> transformedVertices;
-		transformedVertices.reserve(vertexCount);
+		transformedVertices.reserve(static_cast<size_t>(vertexCount));
 
 		// for every vertex do...
-		for (size_t i = 0; i < vertexCount; ++i) {
+		for (size_t i = 0; i < static_cast<size_t>(vertexCount); ++i) {
 			vs->vertexID = i;
 			vs->main();
 			transformedVertices.push_back({ vs->out_position, vs->out_color, vs->out_normal });
