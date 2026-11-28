@@ -6,7 +6,7 @@
 #include <mutex>
 
 #include <PixelWindow/PixelWindow.h>
-#include <LeptonMath/Vector.h>
+#include <glm/glm.hpp>
 
 #include "Vertex.h"
 #include "DataBuffer.h"
@@ -20,7 +20,7 @@ namespace sr {
 
 	#define BUFFER_SIZE 1024
 
-	typedef lm::Vector<int, 2> Point2D;
+	typedef glm::ivec2 Point2D;
 
 	enum class RenderMode {
 		TRIANGLE,
@@ -92,11 +92,11 @@ namespace sr {
 		std::array<std::reference_wrapper<const Vertex>, 3> sortVerticesY(const Vertex& v1, const Vertex& v2, const Vertex& v3) const;
 
 		Vertex lerp(const Vertex& v1, const Vertex& v2, float alpha) const;
-		int convertColor(const lm::Vector4f& color) const;
+		int convertColor(const glm::vec4& color) const;
 
 		std::pair<size_t, std::array<Vertex, 4>> clipTriangle(const Vertex& v1, const Vertex& v2, const Vertex& v3) const;
 
-		lm::Vector3f getSurfaceNormal(const Vertex& v1, const Vertex& v2, const Vertex& v3) const;
+		glm::vec3 getSurfaceNormal(const Vertex& v1, const Vertex& v2, const Vertex& v3) const;
 
 		void checkZBufferSize();
 

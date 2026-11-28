@@ -6,7 +6,7 @@
 #include <utility>
 
 #include <PixelWindow/PixelWindow.h>
-#include <LeptonMath/Matrix.h>
+#include <glm/glm.hpp>
 
 #include <SoftwareRenderer/RenderPipeline.h>
 #include <SoftwareRenderer/VertexShader.h>
@@ -16,43 +16,32 @@
 
 class TestVertexShader : public sr::VertexShader {
 private:
-	lm::Matrix4x4f projectionMatrix{};
-	lm::Matrix4x4f transformationMatrix{};
+	glm::mat4 projectionMatrix{ 1.0f };
+	glm::mat4 transformationMatrix{ 1.0f };
 public:
-	TestVertexShader() {
-		// Set Identity
-		projectionMatrix[0][0] = 1;
-		projectionMatrix[1][1] = 1;
-		projectionMatrix[2][2] = 1;
-		projectionMatrix[3][3] = 1;
-
-		transformationMatrix[0][0] = 1;
-		transformationMatrix[1][1] = 1;
-		transformationMatrix[2][2] = 1;
-		transformationMatrix[3][3] = 1;
-	}
+	TestVertexShader() = default;
 
 	void main() {
-		//auto in_position = sr::vec4( 2 * this->getVertexAttribute<3>(0), 1.0f) - sr::vec4({ -0.5f,0,0,0 });
+		//auto in_position = sr::vec4( 2 * this->getVertexAttribute<3>(0), 1.0f) - sr::vec4(-0.5f, 0, 0, 0);
 		//in_position = transformationMatrix * in_position;
-		//in_position = in_position - sr::vec4({ -1.5f, 0, 1.5f, 0 });
+		//in_position = in_position - sr::vec4(-1.5f, 0, 1.5f, 0);
 		
 		auto in_position = sr::vec4(this->getVertexAttribute<3>(0), 1.0f);
 		in_position = this->transformationMatrix * in_position;
-		in_position = in_position - sr::vec4({ 0, 0.5f, 1.5f, 0 });
+		in_position = in_position - sr::vec4(0.0f, 0.5f, 1.5f, 0.0f);
 
-		auto in_normal = sr::vec4(this->getVertexAttribute<3>(1), 0);
+		auto in_normal = sr::vec4(this->getVertexAttribute<3>(1), 0.0f);
 		in_normal = transformationMatrix * in_normal;
 
 		out_position = projectionMatrix * in_position;
-		out_normal = in_normal.getXYZ();
+		out_normal = glm::vec3(in_normal);
 	}
 
-	void setProjectionMatrix(const lm::Matrix4x4f& mat) {
+	void setProjectionMatrix(const glm::mat4& mat) {
 		this->projectionMatrix = mat;
 	}
 
-	void setTransformationMatrix(const lm::Matrix4x4f& mat) {
+	void setTransformationMatrix(const glm::mat4& mat) {
 		this->transformationMatrix = mat;
 	}
 };
@@ -62,7 +51,7 @@ private:
 	sr::vec3 lightPosition = { 300, 300, 300 };
 protected:
 	void main() override {
-		this->out_color = sr::vec4(0.5f * (this->in_normal + sr::vec3({ 1,1,1 })), 1.0f);
+		this->out_color = sr::vec4(0.5f * (this->in_normal + sr::vec3(1.0f, 1.0f, 1.0f)), 1.0f);
 		//this->out_color = this->in_color;
 
 
@@ -72,21 +61,21 @@ protected:
 		float kSpec = 1.0f;
 		float kAmb = 1.0f;
 
-		auto viewDir = sr::vec3({ 0, 0, 1 });
+		auto viewDir = sr::vec3(0.0f, 0.0f, 1.0f);
 
-		auto lDir = (lightPosition - sr::vec3(-this->in_position.getXY(), this->in_position.getZ())).getNormalized();
+		auto lDir = glm::normalize(lightPosition - sr::vec3(-this->in_position.x, -this->in_position.y, this->in_position.z));
 
-		auto reflected = 2 * (-lDir * this->in_normal) * this->in_normal + lDir;
+		auto reflected = 2.0f * glm::dot(-lDir, this->in_normal) * this->in_normal + lDir;
 
-		float Idiffus = kDiff * lDir * this->in_normal;
+		float Idiffus = kDiff * glm::dot(lDir, this->in_normal);
 		float IAmbient = kAmb * 0.05f;
-		float ISepc = kSpec * std::pow(reflected * viewDir, 80.0f);
+		float ISepc = kSpec * std::pow(glm::dot(reflected, viewDir), 80.0f);
 
 		float IOut = std::min(std::max(IAmbient, Idiffus + IAmbient + ISepc), 1.0f);
 
-		this->out_color = sr::vec4(0.5f * (this->in_normal + sr::vec3({1, 1, 1})), 1.0f);
+		this->out_color = sr::vec4(0.5f * (this->in_normal + sr::vec3(1.0f, 1.0f, 1.0f)), 1.0f);
 
-		this->out_color = { IOut ,  IOut, IOut, 1.0 };
+		this->out_color = { IOut, IOut, IOut, 1.0f };
 	}
 
 	std::unique_ptr<sr::FragmentShader> clone() const override {
@@ -103,11 +92,11 @@ protected:
 	void main() {
 		
 
-		auto lightDir = lightPosition - this->in_positions[0].getXYZ();
+		auto lightDir = lightPosition - glm::vec3(this->in_positions[0]);
 
-		auto brightness = std::max(0.04f, this->in_surfaceNormal.getNormalized() * lightDir.getNormalized());
+		auto brightness = std::max(0.04f, glm::dot(glm::normalize(this->in_surfaceNormal), glm::normalize(lightDir)));
 
-		sr::vec4 outColor = { brightness , 117.0f/255 * brightness, 24.0f/255 * brightness, 1.0 };
+		sr::vec4 outColor = { brightness, 117.0f / 255.0f * brightness, 24.0f / 255.0f * brightness, 1.0f };
 
 		this->out_colors = { outColor, outColor, outColor };
 
@@ -122,31 +111,33 @@ protected:
 };
 
 
-lm::Matrix4x4f createRotationMatrixYAxis(float rad) {
-	lm::Matrix4x4f mat{};
+glm::mat4 createRotationMatrixYAxis(float rad) {
+	glm::mat4 mat{ 0.0f };
 
 	float cos = std::cos(rad);
 	float sin = std::sin(rad);
 
+	// Column-major: mat[col][row]
 	mat[0][0] = cos;
-	mat[0][2] = sin;
-	mat[1][1] = 1;
-	mat[2][0] = -sin;
+	mat[2][0] = sin;
+	mat[1][1] = 1.0f;
+	mat[0][2] = -sin;
 	mat[2][2] = cos;
-	mat[3][3] = 1;
+	mat[3][3] = 1.0f;
 
 	return mat;
 }
 
 
-lm::Matrix4x4f createProjectionMatrix(float near, int width, int height) {
-	lm::Matrix4x4f mat{};
+glm::mat4 createProjectionMatrix(float near, int width, int height) {
+	glm::mat4 mat{ 0.0f };
 
-	mat[0][0] = float(height)/float(width);
-	mat[1][1] = 1;
-	mat[2][2] = -1;
-	mat[2][3] = -2 * near;
-	mat[3][2] = -1;
+	// Column-major: mat[col][row]
+	mat[0][0] = float(height) / float(width);
+	mat[1][1] = 1.0f;
+	mat[2][2] = -1.0f;
+	mat[3][2] = -2.0f * near;
+	mat[2][3] = -1.0f;
 
 	return mat;
 }
@@ -169,7 +160,7 @@ std::vector<float> generateNormals(const std::vector<float>& positions,const std
 		auto d1 = v2 - v1;
 		auto d2 = v3 - v1;
 
-		auto n = lm::cross(d1, d2);
+		auto n = glm::cross(d1, d2);
 
 		normals[ind1] = normals[ind1] + n;
 		normals[ind2] = normals[ind2] + n;
@@ -182,10 +173,10 @@ std::vector<float> generateNormals(const std::vector<float>& positions,const std
 
 
 	for (auto& normal : normals) {
-		auto n = normal.getNormalized();
-		retData.push_back(n.getX());
-		retData.push_back(n.getY());
-		retData.push_back(n.getZ());
+		auto n = glm::normalize(normal);
+		retData.push_back(n.x);
+		retData.push_back(n.y);
+		retData.push_back(n.z);
 	}
 
 	return retData;
@@ -269,12 +260,12 @@ int main(){
 	auto gs = std::make_shared<TestGeometryShader>();
 	pipeline.bindGeometryShader(gs);
 
-	lm::Matrix4x4f projMat = createProjectionMatrix(0.5f, 640 , 360 );
+	glm::mat4 projMat = createProjectionMatrix(0.5f, 640 , 360 );
 
 	vs->setProjectionMatrix(projMat);
 
 	w1->addResizeCallback([&](int w, int h) {
-		lm::Matrix4x4f projMat = createProjectionMatrix(0.5f, w, h);
+		glm::mat4 projMat = createProjectionMatrix(0.5f, w, h);
 		vs->setProjectionMatrix(projMat);
 	});
 

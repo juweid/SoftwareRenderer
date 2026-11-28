@@ -100,9 +100,9 @@ namespace sr {
 		const auto pos2 = this->transformViewport(v2, width, height).getPosition();
 		const auto pos3 = this->transformViewport(v3, width, height).getPosition();
 
-		this->renderLine(fb, batchContext, pos1.getX(), pos1.getY(), pos2.getX(), pos2.getY(), 0xFFFFFFFF);
-		this->renderLine(fb, batchContext, pos2.getX(), pos2.getY(), pos3.getX(), pos3.getY(), 0xFFFFFFFF);
-		this->renderLine(fb, batchContext, pos3.getX(), pos3.getY(), pos1.getX(), pos1.getY(), 0xFFFFFFFF);
+		this->renderLine(fb, batchContext, pos1.x, pos1.y, pos2.x, pos2.y, 0xFFFFFFFF);
+		this->renderLine(fb, batchContext, pos2.x, pos2.y, pos3.x, pos3.y, 0xFFFFFFFF);
+		this->renderLine(fb, batchContext, pos3.x, pos3.y, pos1.x, pos1.y, 0xFFFFFFFF);
 	}
 
 	void Renderer::renderIndexedTriangleWireframeBatch(const std::vector<Vertex>& vertices, const IntegerDataBuffer<3>& indices, size_t batchBegin, size_t batchSize) {
@@ -121,8 +121,8 @@ namespace sr {
 			auto surfaceNormal = this->getSurfaceNormal(v1, v2, v3);
 
 			// Backface culling
-			auto pos = lm::Vector3f(v2.getPosition().getXY(), v2.getPosition().getW());
-			auto dp = surfaceNormal * -pos;
+			auto pos = glm::vec3(v2.getPosition().x, v2.getPosition().y, v2.getPosition().w);
+			auto dp = glm::dot(surfaceNormal, -pos);
 			if (dp > 0 && backfaceCullingEnabled) continue;
 
 			// Clipping
@@ -173,8 +173,8 @@ namespace sr {
 			auto surfaceNormal = this->getSurfaceNormal(v1, v2, v3);
 
 			// Backface culling
-			auto pos = lm::Vector3f(v2.get().getPosition().getXY(), v2.get().getPosition().getW());
-			auto dp = surfaceNormal * -pos;
+			auto pos = glm::vec3(v2.get().getPosition().x, v2.get().getPosition().y, v2.get().getPosition().w);
+			auto dp = glm::dot(surfaceNormal, -pos);
 			if (dp > 0 && backfaceCullingEnabled) continue;
 
 
@@ -185,7 +185,7 @@ namespace sr {
 				gs->in_positions = { v1.get().getPosition(), v2.get().getPosition(), v3.get().getPosition() };
 				gs->in_colors = { v1.get().getColor(), v2.get().getColor(), v3.get().getColor() };
 				gs->in_normals = { v1.get().getNormal(), v2.get().getNormal(), v3.get().getNormal() };
-				gs->in_surfaceNormal = lm::Vector3f(-surfaceNormal.getXY(), surfaceNormal.getZ());
+				gs->in_surfaceNormal = glm::vec3(-surfaceNormal.x, -surfaceNormal.y, surfaceNormal.z);
 
 				gs->main();
 
@@ -239,22 +239,22 @@ namespace sr {
 		// generate 4th vertex
 
 		// if dy1 == dy2 => Flat Top
-		if(sorted[0].get().getPosition().getY() == sorted[1].get().getPosition().getY()){ // Flat bottom
-			if(sorted[0].get().getPosition().getX() < sorted[1].get().getPosition().getX())
+		if(sorted[0].get().getPosition().y == sorted[1].get().getPosition().y){ // Flat bottom
+			if(sorted[0].get().getPosition().x < sorted[1].get().getPosition().x)
 				this->renderFlatBottomTriangle(fb, batchContext, sorted[0], sorted[1], sorted[2]);
 			else
 				this->renderFlatBottomTriangle(fb, batchContext, sorted[1], sorted[0], sorted[2]);
 		}
-		else if (sorted[1].get().getPosition().getY() == sorted[2].get().getPosition().getY()) { // Flat top
-			if (sorted[1].get().getPosition().getX() < sorted[2].get().getPosition().getX())
+		else if (sorted[1].get().getPosition().y == sorted[2].get().getPosition().y) { // Flat top
+			if (sorted[1].get().getPosition().x < sorted[2].get().getPosition().x)
 				this->renderFlatTopTriangle(fb, batchContext, sorted[1], sorted[2], sorted[0]);
 			else
 				this->renderFlatTopTriangle(fb, batchContext, sorted[2], sorted[1], sorted[0]);
 		}
 		else {
 
-			float dy1 = sorted[0].get().getPosition().getY() - sorted[1].get().getPosition().getY();
-			float dy2 = sorted[0].get().getPosition().getY() - sorted[2].get().getPosition().getY();
+			float dy1 = sorted[0].get().getPosition().y - sorted[1].get().getPosition().y;
+			float dy2 = sorted[0].get().getPosition().y - sorted[2].get().getPosition().y;
 
 			float alpha = dy1 / dy2;
 			const auto tv4 = alpha * sorted[2] + (1 - alpha) * sorted[0]; // lerp
@@ -263,7 +263,7 @@ namespace sr {
 			// sorted[1] to v4 is flat
 
 
-			if (sorted[1].get().getPosition().getX() < tv4.getPosition().getX()) {
+			if (sorted[1].get().getPosition().x < tv4.getPosition().x) {
 				this->renderFlatTopTriangle(fb, batchContext, sorted[1], tv4, sorted[0]);
 				this->renderFlatBottomTriangle(fb, batchContext, sorted[1], tv4, sorted[2]);
 			}
@@ -280,16 +280,16 @@ namespace sr {
 
 	void Renderer::renderFlatTopTriangle(const std::shared_ptr<pw::PixelWindow>& fb, RenderBatchContext<BUFFER_SIZE>& batchContext, const Vertex& base1, const Vertex& base2, const Vertex& target) {
 
-		float dy = target.getPosition().getY() - base1.getPosition().getY();
+		float dy = target.getPosition().y - base1.getPosition().y;
 
 		const auto dir1 = 1.0f/dy * (target - base1);
 		const auto dir2 = 1.0f/dy * (target - base2);
 
-		int yBegin = std::max(int(std::ceil(base1.getPosition().getY() - 0.5f)), 0);
-		int yEnd = std::min(int(std::ceil(target.getPosition().getY() - 0.5f)), fb->getHeight());
+		int yBegin = std::max(int(std::ceil(base1.getPosition().y - 0.5f)), 0);
+		int yEnd = std::min(int(std::ceil(target.getPosition().y - 0.5f)), fb->getHeight());
 
-		const auto edge1 = base1 + ((float(yBegin) + 0.5f - base1.getPosition().getY()) * dir1);
-		const auto edge2 = base2 + ((float(yBegin) + 0.5f - base2.getPosition().getY()) * dir2);
+		const auto edge1 = base1 + ((float(yBegin) + 0.5f - base1.getPosition().y) * dir1);
+		const auto edge2 = base2 + ((float(yBegin) + 0.5f - base2.getPosition().y) * dir2);
 
 		this->renderFlatTriangle(fb, batchContext, yBegin, yEnd, edge1, edge2, dir1, dir2);
 
@@ -297,17 +297,17 @@ namespace sr {
 
 	void Renderer::renderFlatBottomTriangle(const std::shared_ptr<pw::PixelWindow>& fb, RenderBatchContext<BUFFER_SIZE>& batchContext, const Vertex& base1, const Vertex& base2, const Vertex& target) {
 
-		float dy = base1.getPosition().getY() - target.getPosition().getY();
+		float dy = base1.getPosition().y - target.getPosition().y;
 
 		const auto dir1 = 1.0f / dy * (base1 - target);
 		const auto dir2 = 1.0f / dy * (base2 - target);
 
-		int yBegin = std::max(int(std::ceil(target.getPosition().getY() - 0.5f)), 0);
-		int yEnd = std::min(int(std::ceil(base1.getPosition().getY() - 0.5f)), fb->getHeight());
+		int yBegin = std::max(int(std::ceil(target.getPosition().y - 0.5f)), 0);
+		int yEnd = std::min(int(std::ceil(base1.getPosition().y - 0.5f)), fb->getHeight());
 
 
-		const auto edge1 = target + ((float(yBegin) + 0.5f - target.getPosition().getY()) * dir1);
-		const auto edge2 = target + ((float(yBegin) + 0.5f - target.getPosition().getY()) * dir2);
+		const auto edge1 = target + ((float(yBegin) + 0.5f - target.getPosition().y) * dir1);
+		const auto edge2 = target + ((float(yBegin) + 0.5f - target.getPosition().y) * dir2);
 
 
 		this->renderFlatTriangle(fb, batchContext, yBegin, yEnd, edge1, edge2, dir1, dir2);
@@ -316,20 +316,20 @@ namespace sr {
 
 	void Renderer::renderFlatTriangle(const std::shared_ptr<pw::PixelWindow>& fb, RenderBatchContext<BUFFER_SIZE>& batchContext, int yBegin, int yEnd, Vertex edge1, Vertex edge2, const Vertex& dir1, const Vertex& dir2) {
 		for (int y = yBegin; y < yEnd ; ++y) {
-			int xBegin = std::max(int(std::ceil(edge1.getPosition().getX() - 0.5f)), 0);
-			int xEnd = std::min(int(std::ceil(edge2.getPosition().getX() - 0.5f)), fb->getWidth());
+			int xBegin = std::max(int(std::ceil(edge1.getPosition().x - 0.5f)), 0);
+			int xEnd = std::min(int(std::ceil(edge2.getPosition().x - 0.5f)), fb->getWidth());
 			
 
-			float dx = edge2.getPosition().getX() - edge1.getPosition().getX();
+			float dx = edge2.getPosition().x - edge1.getPosition().x;
 			auto xStep = 1.0f / dx * (edge2 - edge1);
 
-			auto line = edge1 + (float(xBegin) + 0.5f - edge1.getPosition().getX()) * xStep;
+			auto line = edge1 + (float(xBegin) + 0.5f - edge1.getPosition().x) * xStep;
 
 			for (int x = xBegin; x < xEnd ; ++x) {
 				// z is between -1 and 1
 
 				// Z-Test
-				if (this->zBuffer.get(x, y) < line.getPosition().getZ()) continue;
+				if (this->zBuffer.get(x, y) < line.getPosition().z) continue;
 
 				auto& fs = batchContext.fs;
 
@@ -342,7 +342,7 @@ namespace sr {
 				int color = this->convertColor(fs->out_color);
 				
 				//fb->setPixel(x, y, color);
-				this->renderPixel(fb, batchContext, x, y, color, line.getPosition().getZ());
+				this->renderPixel(fb, batchContext, x, y, color, line.getPosition().z);
 				
 
 				line = line + xStep;
@@ -359,12 +359,12 @@ namespace sr {
 		Vertex out{};
 
 		const auto& pos = vert.getPosition();
-		const auto scale = 1.0f / pos.getW();
+		const auto scale = 1.0f / pos.w;
 
-		out.position[0] = (pos.getX() * scale + 1.0f) * viewportWidth/2;
-		out.position[1] = (-pos.getY() * scale + 1.0f) * viewportHeight/2;
-		out.position[2] = pos.getZ() * scale;
-		out.position[3] = pos.getW() * scale;
+		out.position.x = (pos.x * scale + 1.0f) * viewportWidth/2;
+		out.position.y = (-pos.y * scale + 1.0f) * viewportHeight/2;
+		out.position.z = pos.z * scale;
+		out.position.w = pos.w * scale;
 
 		out.color = vert.color;
 		out.normal = vert.normal;
@@ -375,9 +375,9 @@ namespace sr {
 	std::array<std::reference_wrapper<const Vertex>, 3> Renderer::sortVerticesY(const Vertex& v1, const Vertex& v2, const Vertex& v3) const {
 		std::array<std::reference_wrapper<const Vertex>, 3> sorted = { v1,v2,v3 };
 
-		if (sorted[0].get().getPosition().getY() < sorted[1].get().getPosition().getY()) std::swap(sorted[0], sorted[1]);
-		if (sorted[0].get().getPosition().getY() < sorted[2].get().getPosition().getY()) std::swap(sorted[0], sorted[2]);
-		if (sorted[1].get().getPosition().getY() < sorted[2].get().getPosition().getY()) std::swap(sorted[1], sorted[2]);
+		if (sorted[0].get().getPosition().y < sorted[1].get().getPosition().y) std::swap(sorted[0], sorted[1]);
+		if (sorted[0].get().getPosition().y < sorted[2].get().getPosition().y) std::swap(sorted[0], sorted[2]);
+		if (sorted[1].get().getPosition().y < sorted[2].get().getPosition().y) std::swap(sorted[1], sorted[2]);
 
 		return sorted;
 	}
@@ -392,20 +392,20 @@ namespace sr {
 		return out;
 	}
 
-	int Renderer::convertColor(const lm::Vector4f& color) const {
+	int Renderer::convertColor(const glm::vec4& color) const {
 		auto c = 255.0f * color;
 
-		int r = int(c.getX()) & 0xFF;
-		int g = int(c.getY()) & 0xFF;
-		int b = int(c.getZ()) & 0xFF;
-		int a = int(c.getW()) & 0xFF;
+		int r = int(c.x) & 0xFF;
+		int g = int(c.y) & 0xFF;
+		int b = int(c.z) & 0xFF;
+		int a = int(c.w) & 0xFF;
 		return a << 24 | b << 16 | g << 8 | r; // rbga -> abgr
 	}
 
 	std::pair<size_t, std::array<Vertex, 4>> Renderer::clipTriangle(const Vertex& v1, const Vertex& v2, const Vertex& v3) const {
-		const bool insideV1 = -v1.getPosition().getW() <= v1.getPosition().getZ();
-		const bool insideV2 = -v2.getPosition().getW() <= v2.getPosition().getZ();
-		const bool insideV3 = -v3.getPosition().getW() <= v3.getPosition().getZ();
+		const bool insideV1 = -v1.getPosition().w <= v1.getPosition().z;
+		const bool insideV2 = -v2.getPosition().w <= v2.getPosition().z;
+		const bool insideV3 = -v3.getPosition().w <= v3.getPosition().z;
 
 		int inCount = insideV1 + insideV2 + insideV3;
 
@@ -418,10 +418,10 @@ namespace sr {
 			const Vertex& out1 = (!insideV1 ? v1 : v2);
 			const Vertex& out2 = (!insideV3 ? v3 : v2);
 			
-			auto near = (in.getPosition().getZ() - in.getPosition().getW()) / 2;
+			auto near = (in.getPosition().z - in.getPosition().w) / 2;
 
-			auto alpha1 = -(in.getPosition().getW() + near) / (out1.getPosition().getW() - in.getPosition().getW());
-			auto alpha2 = -(in.getPosition().getW() + near) / (out2.getPosition().getW() - in.getPosition().getW());
+			auto alpha1 = -(in.getPosition().w + near) / (out1.getPosition().w - in.getPosition().w);
+			auto alpha2 = -(in.getPosition().w + near) / (out2.getPosition().w - in.getPosition().w);
 
 			auto v4 = this->lerp(out1, in, alpha1);
 			auto v5 = this->lerp(out2, in, alpha2);
@@ -435,10 +435,10 @@ namespace sr {
 		const Vertex& in1 = (insideV1 ? v1 : v2);
 		const Vertex& in2 = (insideV3 ? v3 : v2);
 
-		auto near = (out.getPosition().getZ() - out.getPosition().getW()) / 2;
+		auto near = (out.getPosition().z - out.getPosition().w) / 2;
 
-		auto alpha1 = -(in1.getPosition().getW() + near) / (out.getPosition().getW() - in1.getPosition().getW());
-		auto alpha2 = -(in2.getPosition().getW() + near) / (out.getPosition().getW() - in2.getPosition().getW());
+		auto alpha1 = -(in1.getPosition().w + near) / (out.getPosition().w - in1.getPosition().w);
+		auto alpha2 = -(in2.getPosition().w + near) / (out.getPosition().w - in2.getPosition().w);
 
 		auto v4 = this->lerp(out, in1, alpha1);
 		auto v5 = this->lerp(out, in2, alpha2);
@@ -446,8 +446,8 @@ namespace sr {
 		return std::make_pair<size_t, std::array<Vertex, 4>>(2, { in1, in2, v5, v4 });
 	}
 
-	lm::Vector3f Renderer::getSurfaceNormal(const Vertex& v1, const Vertex& v2, const Vertex& v3) const {
-		return lm::cross((v2.getPosition() - v1.getPosition()).getXYZ(), (v3.getPosition() - v1.getPosition()).getXYZ());
+	glm::vec3 Renderer::getSurfaceNormal(const Vertex& v1, const Vertex& v2, const Vertex& v3) const {
+		return glm::cross(glm::vec3(v2.getPosition() - v1.getPosition()), glm::vec3(v3.getPosition() - v1.getPosition()));
 	}
 
 	void Renderer::checkZBufferSize() {

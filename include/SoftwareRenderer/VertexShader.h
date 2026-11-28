@@ -2,16 +2,16 @@
 
 #include <memory>
 
-#include <LeptonMath/Vector.h>
+#include <glm/glm.hpp>
 
 #include "BufferArray.h"
 #include "BufferManager.h"
 
 namespace sr {
 
-	using vec2 = lm::Vector2f;
-	using vec3 = lm::Vector3f;
-	using vec4 = lm::Vector4f;
+	using vec2 = glm::vec2;
+	using vec3 = glm::vec3;
+	using vec4 = glm::vec4;
 
 	class VertexShader {
 		friend class RenderPipeline;
@@ -32,16 +32,16 @@ namespace sr {
 		void reset();
 
 		template<size_t layout>
-		lm::Vectorf<layout> getVertexAttribute(int index);
+		glm::vec<static_cast<glm::length_t>(layout), float> getVertexAttribute(int index);
 	public:
 		virtual ~VertexShader() = default;
 	};
 
 	// TODO Boundchecking
 	template<size_t layout>
-	lm::Vectorf<layout> VertexShader::getVertexAttribute(int index) {
+	glm::vec<static_cast<glm::length_t>(layout), float> VertexShader::getVertexAttribute(int index) {
 		auto bm = this->bufferManager.lock();
-		if (bm == nullptr) return lm::Vectorf<layout>();
+		if (bm == nullptr) return glm::vec<static_cast<glm::length_t>(layout), float>{};
 		
 		auto bufferID = bufferArray.getBufferID(index);
 		const FloatDataBuffer<layout>& floatBuffer = bm->getBuffer<layout>(bufferID);

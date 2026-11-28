@@ -1,9 +1,9 @@
 include(FetchContent)
 
 FetchContent_Declare(
-	LeptonMath
-	GIT_REPOSITORY https://github.com/juweid/LeptonMath.git
-	GIT_TAG        7a8a2dd99de53b2144fafbab8821912455aa0610
+	glm
+	GIT_REPOSITORY https://github.com/g-truc/glm.git
+	GIT_TAG        1.0.1
 )
 
 FetchContent_Declare(
@@ -12,4 +12,4 @@ FetchContent_Declare(
 	GIT_TAG        d70e3c17a0bb5474fd683d2ef2d3476aeb5a4127
 )
 
-FetchContent_MakeAvailable(LeptonMath PixelWindow)
+FetchContent_MakeAvailable(glm PixelWindow)

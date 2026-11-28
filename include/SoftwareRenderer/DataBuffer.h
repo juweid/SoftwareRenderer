@@ -3,7 +3,7 @@
 #include <vector>
 #include <cassert>
 
-#include <LeptonMath/Vector.h>
+#include <glm/glm.hpp>
 
 namespace sr {
 
@@ -15,7 +15,7 @@ namespace sr {
 		DataBuffer() = default;
 		DataBuffer(const std::vector<T>& data);
 
-		lm::Vector<T, layout> getVertexAttribute(size_t index) const;
+		glm::vec<static_cast<glm::length_t>(layout), T> getVertexAttribute(size_t index) const;
 
 		size_t getAttributeCount() const;
 	};
@@ -35,10 +35,10 @@ namespace sr {
 	}
 
 	template<typename T, size_t layout>
-	lm::Vector<T, layout> DataBuffer<T, layout>::getVertexAttribute(size_t index) const {
+	glm::vec<static_cast<glm::length_t>(layout), T> DataBuffer<T, layout>::getVertexAttribute(size_t index) const {
 		size_t begin = index * layout;
-		lm::Vector<T, layout> out{};
-		for (size_t i = 0; i < layout; ++i) out[i] = this->data[begin + i];
+		glm::vec<static_cast<glm::length_t>(layout), T> out{};
+		for (size_t i = 0; i < layout; ++i) out[static_cast<glm::length_t>(i)] = this->data[begin + i];
 		return out;
 	}
 

@@ -1,18 +1,18 @@
 #pragma once
 
-#include <LeptonMath/Vector.h>
+#include <glm/glm.hpp>
 
 namespace sr {
 
 	class Vertex {
 	public:
-		lm::Vector4f position;
-		lm::Vector4f color;
-		lm::Vector3f normal;
+		glm::vec4 position;
+		glm::vec4 color;
+		glm::vec3 normal;
 
-		const lm::Vector4f& getPosition() const;
-		const lm::Vector4f& getColor() const;
-		const lm::Vector3f& getNormal() const;
+		const glm::vec4& getPosition() const;
+		const glm::vec4& getColor() const;
+		const glm::vec3& getNormal() const;
 
 		friend Vertex operator+(const Vertex& v1, const Vertex& v2);
 		friend Vertex operator-(const Vertex& v1, const Vertex& v2);

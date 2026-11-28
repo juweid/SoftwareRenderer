@@ -3,13 +3,13 @@
 #include <array>
 #include <memory>
 
-#include <LeptonMath/Vector.h>
+#include <glm/glm.hpp>
 
 namespace sr {
 
-	using vec2 = lm::Vector2f;
-	using vec3 = lm::Vector3f;
-	using vec4 = lm::Vector4f;
+	using vec2 = glm::vec2;
+	using vec3 = glm::vec3;
+	using vec4 = glm::vec4;
 
 	class GeometryShader {
 		friend class Renderer;

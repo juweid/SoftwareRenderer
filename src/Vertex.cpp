@@ -2,15 +2,15 @@
 
 namespace sr {
 
-	const lm::Vector4f& Vertex::getPosition() const {
+	const glm::vec4& Vertex::getPosition() const {
 		return this->position;
 	}
 
-	const lm::Vector4f& Vertex::getColor() const {
+	const glm::vec4& Vertex::getColor() const {
 		return this->color;
 	}
 
-	const lm::Vector3f& Vertex::getNormal() const {
+	const glm::vec3& Vertex::getNormal() const {
 		return this->normal;
 	}
 
