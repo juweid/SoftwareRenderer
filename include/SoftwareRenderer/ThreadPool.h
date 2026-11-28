@@ -15,17 +15,17 @@ namespace sr {
 	class ThreadPool {
 	private:
 		std::array<std::thread, count> threads;
-		std::array<volatile bool, count> threadStatus = {0}; // indicates if a thread is working
-		
 		std::queue<std::function<void()>> jobs;
 
-		std::mutex queueLock;
+		mutable std::mutex queueLock;
 		std::condition_variable resumeCondition;
+		std::condition_variable idleCondition;
 
+		size_t activeWorkers = 0;
 		bool terminated = false;
 		bool active = true;
 
-		void ThreadProc(int id);
+		void ThreadProc();
 
 	public:
 
@@ -42,41 +42,51 @@ namespace sr {
 		void deactivate();
 
 		bool isBusy() const;
+		void waitIdle();
 
 	};
 
 
 	template<size_t count>
-	void ThreadPool<count>::ThreadProc(int id) {
+	void ThreadPool<count>::ThreadProc() {
 		while (true) {
 			std::function<void()> job;
 			{
 				std::unique_lock<std::mutex> lock(this->queueLock);
 				this->resumeCondition.wait(lock, [this] {
-					return (!this->jobs.empty() && active) || this->terminated;
-					});
+					return (!this->jobs.empty() && this->active) || this->terminated;
+				});
 
 				if (this->terminated) {
 					return;
 				}
 
-				threadStatus[id] = true;
-				job = jobs.front();
-				jobs.pop();
+				++this->activeWorkers;
+				job = std::move(this->jobs.front());
+				this->jobs.pop();
 			}
 			job();
-			threadStatus[id] = false;
+			{
+				std::unique_lock<std::mutex> lock(this->queueLock);
+				--this->activeWorkers;
+				if (this->activeWorkers == 0 && this->jobs.empty()) {
+					this->idleCondition.notify_all();
+				}
+			}
 		}
 	}
 
 	template<size_t count>
 	ThreadPool<count>::ThreadPool() {
-		for (int i = 0; i < count; ++i) this->threads[i] = std::thread(&ThreadPool<count>::ThreadProc, this, i);
+		for (size_t i = 0; i < count; ++i) this->threads[i] = std::thread(&ThreadPool<count>::ThreadProc, this);
 	}
 
 	template<size_t count>
 	ThreadPool<count>::~ThreadPool() {
-		this->terminated = true;
+		{
+			std::unique_lock<std::mutex> lock(this->queueLock);
+			this->terminated = true;
+		}
 		this->resumeCondition.notify_all();
 		for (auto& t : this->threads) t.join();
 	}
@@ -84,27 +94,39 @@ namespace sr {
 	template<size_t count>
 	void ThreadPool<count>::addJob(const std::function<void()>& job) {
 		{
-			std::unique_lock lock(this->queueLock);
+			std::unique_lock<std::mutex> lock(this->queueLock);
 			this->jobs.push(job);
 		}
-		resumeCondition.notify_one();
+		this->resumeCondition.notify_one();
 	}
 
 	template<size_t count>
 	void ThreadPool<count>::activate() {
-		this->active = true;
+		{
+			std::unique_lock<std::mutex> lock(this->queueLock);
+			this->active = true;
+		}
+		this->resumeCondition.notify_all();
 	}
 
 	template<size_t count>
 	void ThreadPool<count>::deactivate() {
+		std::unique_lock<std::mutex> lock(this->queueLock);
 		this->active = false;
 	}
 
 	template<size_t count>
 	bool ThreadPool<count>::isBusy() const {
-		bool busy = !this->jobs.empty();
-		for (auto status : this->threadStatus) busy |= status;
-		return busy;
+		std::unique_lock<std::mutex> lock(this->queueLock);
+		return !this->jobs.empty() || this->activeWorkers > 0;
+	}
+
+	template<size_t count>
+	void ThreadPool<count>::waitIdle() {
+		std::unique_lock<std::mutex> lock(this->queueLock);
+		this->idleCondition.wait(lock, [this] {
+			return this->jobs.empty() && this->activeWorkers == 0;
+		});
 	}
 
 }

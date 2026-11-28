@@ -1,6 +1,7 @@
 
 #include "SoftwareRenderer/Renderer.h"
 
+#include <algorithm>
 #include <cmath>
 
 #include <thread>
@@ -64,7 +65,7 @@ namespace sr {
 		int width = fb->getWidth();
 		int height = fb->getHeight();
 		
-		int dx = abs(xEnd - xBegin);
+		int dx = std::abs(xEnd - xBegin);
 		int sx = xBegin < xEnd ? 1 : -1;
 		int dy = -std::abs(yEnd - yBegin);
 		int sy = yBegin < yEnd ? 1 : -1;
@@ -135,12 +136,15 @@ namespace sr {
 		}
 
 		// Render remaining pixels
-		auto& buffer = renderBatchContext.getBuffer();
-		for (int i = 0; i < renderBatchContext.getIndex(); ++i) {
-			auto& p = buffer[i];
-			if (zBuffer.get(p.x, p.y) > p.depth) {
-				fb->setPixel(p.x, p.y, p.color);
-				zBuffer.set(p.x, p.y, p.color);
+		{
+			std::lock_guard<std::mutex> lock(this->frameBufferLock);
+			auto& buffer = renderBatchContext.getBuffer();
+			for (int i = 0; i < renderBatchContext.getIndex(); ++i) {
+				auto& p = buffer[i];
+				if (zBuffer.get(p.x, p.y) > p.depth) {
+					fb->setPixel(p.x, p.y, p.color);
+					zBuffer.set(p.x, p.y, p.depth);
+				}
 			}
 		}
 
@@ -507,7 +511,7 @@ namespace sr {
 			}
 
 			batchRunner(batches * maxBatchSize, mainBatchSize); // Run the rest of the work on the main thread
-			while (this->renderPool.isBusy());
+			this->renderPool.waitIdle();
 			
 
 		}
@@ -529,7 +533,7 @@ namespace sr {
 			}
 
 			batchRunner(batches * maxBatchSize, mainBatchSize); // Run the rest of the work on the main thread
-			while (this->renderPool.isBusy());
+			this->renderPool.waitIdle();
 
 		}
 	}

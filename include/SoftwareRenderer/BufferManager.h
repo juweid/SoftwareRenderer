@@ -18,27 +18,23 @@ namespace sr {
 		BufferManager() = default;
 
 		template<size_t layout>
-		const FloatDataBuffer<layout>& getBuffer(int bufferID);
+		const FloatDataBuffer<layout>& getBuffer(int bufferID) const;
 	};
 
 	template<size_t layout>
-	const FloatDataBuffer<layout>& BufferManager::getBuffer(int bufferID) {
-		return FloatDataBuffer<layout>();
-	}
-	
-	template<>
-	inline const FloatDataBuffer<2>& BufferManager::getBuffer<2>(int bufferID) {
-		return this->buffer2f[bufferID];
-	}
-
-	template<>
-	inline const FloatDataBuffer<3>& BufferManager::getBuffer<3>(int bufferID) {
-		return this->buffer3f[bufferID];
-	}
-
-	template<>
-	inline const FloatDataBuffer<4>& BufferManager::getBuffer<4>(int bufferID) {
-		return this->buffer4f[bufferID];
+	const FloatDataBuffer<layout>& BufferManager::getBuffer(int bufferID) const {
+		if constexpr (layout == 2) {
+			return this->buffer2f[bufferID];
+		}
+		else if constexpr (layout == 3) {
+			return this->buffer3f[bufferID];
+		}
+		else if constexpr (layout == 4) {
+			return this->buffer4f[bufferID];
+		}
+		else {
+			static_assert(layout == 2 || layout == 3 || layout == 4, "Unsupported FloatDataBuffer layout");
+		}
 	}
 
 }

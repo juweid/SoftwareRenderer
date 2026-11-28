@@ -1,26 +1,29 @@
 #include "SoftwareRenderer/ModelLoader.h"
 
+#include <cmath>
 #include <fstream>
 
 namespace sr {
 
 	void normalize(std::vector<float>& data) {
-		float biggest = 0;
+		float biggest = 0.0f;
 		for (auto x : data)
 			if (std::abs(x) > biggest) biggest = std::abs(x);
+		if (biggest == 0.0f) return;
 		for (auto& x : data) x /= biggest;
 	}
 
 	std::vector<std::string> splitLineObj(const std::string& line) {
-		int index = 0;
-		int next = 0;
+		size_t index = 0;
+		size_t next = 0;
 
 		std::vector<std::string> subStrings;
+		auto isSpace = [](char c) { return c == ' ' || c == '\t' || c == '\r'; };
 
 		while (index < line.size()) {
-			if (line[index] == ' ') {
-				if (index != next) subStrings.push_back(line.substr(next, size_t(index) - next));
-				while (index != line.size() && line[index] == ' ') index++;
+			if (isSpace(line[index])) {
+				if (index != next) subStrings.push_back(line.substr(next, index - next));
+				while (index != line.size() && isSpace(line[index])) index++;
 				next = index;
 			}
 			else {
@@ -28,7 +31,7 @@ namespace sr {
 			}
 		}
 
-		if (index != next) subStrings.push_back(line.substr(next, size_t(index) - next));
+		if (index != next) subStrings.push_back(line.substr(next, index - next));
 		return subStrings;
 	}
 

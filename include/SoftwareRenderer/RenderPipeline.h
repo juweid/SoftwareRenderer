@@ -64,17 +64,16 @@ namespace sr {
 		switch (layout){
 		case 2: 
 			this->bufferManager->buffer2f.emplace_back(FloatDataBuffer<2>(data));
-			return this->bufferManager->buffer2f.size() - 1;
+			return static_cast<int>(this->bufferManager->buffer2f.size() - 1);
 		case 3:
 			this->bufferManager->buffer3f.emplace_back(FloatDataBuffer<3>(data));
-			return this->bufferManager->buffer3f.size() - 1;
+			return static_cast<int>(this->bufferManager->buffer3f.size() - 1);
 		case 4:
 			this->bufferManager->buffer4f.emplace_back(FloatDataBuffer<4>(data));
-			return this->bufferManager->buffer4f.size() - 1;
+			return static_cast<int>(this->bufferManager->buffer4f.size() - 1);
 		default:
-			assert(false, "Illegal data layout");
+			assert(false && "Illegal data layout");
 			return -1;
-			break;
 		}
 	}
 

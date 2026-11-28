@@ -45,7 +45,7 @@ namespace sr {
 			std::unique_ptr<FragmentShader> fs;
 			std::unique_ptr<GeometryShader> gs;
 
-			std::array<Fragment, size> buffer = { 0 };
+			std::array<Fragment, size> buffer{};
 			int index = 0;
 		public:
 			bool isFull() const;
