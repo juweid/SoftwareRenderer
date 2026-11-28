@@ -42,7 +42,7 @@ namespace sr {
 
 	// Renderer
 
-	void Renderer::renderPixel(const std::shared_ptr<pw::PixelWindow>& fb, RenderBatchContext<BUFFER_SIZE>& batchContext, int x, int y, int color, float depth) {
+	void Renderer::renderPixel(const std::shared_ptr<RenderSurface>& fb, RenderBatchContext<BUFFER_SIZE>& batchContext, int x, int y, int color, float depth) {
 		batchContext.addPixel(x, y, color, depth);
 		if (batchContext.isFull()) {
 			// Write to framebuffer
@@ -61,7 +61,7 @@ namespace sr {
 	}
 
 	// Wireframe rendering
-	void Renderer::renderLine(const std::shared_ptr<pw::PixelWindow>& fb, RenderBatchContext<BUFFER_SIZE>& batchContext, int xBegin, int yBegin, int xEnd, int yEnd, int color) {
+	void Renderer::renderLine(const std::shared_ptr<RenderSurface>& fb, RenderBatchContext<BUFFER_SIZE>& batchContext, int xBegin, int yBegin, int xEnd, int yEnd, int color) {
 		int width = fb->getWidth();
 		int height = fb->getHeight();
 		
@@ -93,7 +93,7 @@ namespace sr {
 		}
 	}
 
-	void Renderer::renderTriangleWireframe(const std::shared_ptr<pw::PixelWindow>& fb, RenderBatchContext<BUFFER_SIZE>& batchContext, const Vertex& v1, const Vertex& v2, const Vertex& v3) {
+	void Renderer::renderTriangleWireframe(const std::shared_ptr<RenderSurface>& fb, RenderBatchContext<BUFFER_SIZE>& batchContext, const Vertex& v1, const Vertex& v2, const Vertex& v3) {
 		const int width = fb->getWidth();
 		const int height = fb->getHeight();
 
@@ -230,7 +230,7 @@ namespace sr {
 
 	}
 
-	void Renderer::renderTriangle(const std::shared_ptr<pw::PixelWindow>& fb, RenderBatchContext<BUFFER_SIZE>& batchContext, const Vertex& v1, const Vertex& v2, const Vertex& v3) {
+	void Renderer::renderTriangle(const std::shared_ptr<RenderSurface>& fb, RenderBatchContext<BUFFER_SIZE>& batchContext, const Vertex& v1, const Vertex& v2, const Vertex& v3) {
 		const int width = fb->getWidth();
 		const int height = fb->getHeight();
 		
@@ -282,7 +282,7 @@ namespace sr {
 
 	}
 
-	void Renderer::renderFlatTopTriangle(const std::shared_ptr<pw::PixelWindow>& fb, RenderBatchContext<BUFFER_SIZE>& batchContext, const Vertex& base1, const Vertex& base2, const Vertex& target) {
+	void Renderer::renderFlatTopTriangle(const std::shared_ptr<RenderSurface>& fb, RenderBatchContext<BUFFER_SIZE>& batchContext, const Vertex& base1, const Vertex& base2, const Vertex& target) {
 
 		float dy = target.getPosition().y - base1.getPosition().y;
 
@@ -299,7 +299,7 @@ namespace sr {
 
 	}
 
-	void Renderer::renderFlatBottomTriangle(const std::shared_ptr<pw::PixelWindow>& fb, RenderBatchContext<BUFFER_SIZE>& batchContext, const Vertex& base1, const Vertex& base2, const Vertex& target) {
+	void Renderer::renderFlatBottomTriangle(const std::shared_ptr<RenderSurface>& fb, RenderBatchContext<BUFFER_SIZE>& batchContext, const Vertex& base1, const Vertex& base2, const Vertex& target) {
 
 		float dy = base1.getPosition().y - target.getPosition().y;
 
@@ -318,7 +318,7 @@ namespace sr {
 
 	}
 
-	void Renderer::renderFlatTriangle(const std::shared_ptr<pw::PixelWindow>& fb, RenderBatchContext<BUFFER_SIZE>& batchContext, int yBegin, int yEnd, Vertex edge1, Vertex edge2, const Vertex& dir1, const Vertex& dir2) {
+	void Renderer::renderFlatTriangle(const std::shared_ptr<RenderSurface>& fb, RenderBatchContext<BUFFER_SIZE>& batchContext, int yBegin, int yEnd, Vertex edge1, Vertex edge2, const Vertex& dir1, const Vertex& dir2) {
 		for (int y = yBegin; y < yEnd ; ++y) {
 			int xBegin = std::max(int(std::ceil(edge1.getPosition().x - 0.5f)), 0);
 			int xEnd = std::min(int(std::ceil(edge2.getPosition().x - 0.5f)), fb->getWidth());
@@ -464,8 +464,8 @@ namespace sr {
 
 	// Public
 
-	void Renderer::setRenderSurface(std::weak_ptr<pw::PixelWindow> window) {
-		this->frameBuffer = window;
+	void Renderer::setRenderSurface(std::weak_ptr<RenderSurface> surface) {
+		this->frameBuffer = surface;
 	}
 
 	void Renderer::enableBackfaceCulling() {

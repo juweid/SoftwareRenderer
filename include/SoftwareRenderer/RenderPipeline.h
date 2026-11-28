@@ -44,7 +44,7 @@ namespace sr {
 
 		void storeBufferInBufferArray(int index, int bufferID);
 
-		void setRenderSurface(std::weak_ptr<pw::PixelWindow> window);
+		void setRenderSurface(std::weak_ptr<RenderSurface> surface);
 		void enableBackfaceCulling();
 		void disableBackfaceCulling();
 

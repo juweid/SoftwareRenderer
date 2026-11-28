@@ -5,9 +5,9 @@
 #include <array>
 #include <mutex>
 
-#include <PixelWindow/PixelWindow.h>
 #include <glm/glm.hpp>
 
+#include "RenderSurface.h"
 #include "Vertex.h"
 #include "DataBuffer.h"
 #include "FragmentShader.h"
@@ -64,7 +64,7 @@ namespace sr {
 		//  8 Threads:	55 FPS		140 FPS
 		// 16 Threads:	56 FPS		138 FPS
 
-		std::weak_ptr<pw::PixelWindow> frameBuffer;
+		std::weak_ptr<RenderSurface> frameBuffer;
 		ZBuffer zBuffer;
 
 		std::mutex frameBufferLock;
@@ -74,19 +74,19 @@ namespace sr {
 
 		bool backfaceCullingEnabled = true;
 
-		void renderPixel(const std::shared_ptr<pw::PixelWindow>& fb, RenderBatchContext<BUFFER_SIZE>& batchContext, int x, int y, int color, float depth);
+		void renderPixel(const std::shared_ptr<RenderSurface>& fb, RenderBatchContext<BUFFER_SIZE>& batchContext, int x, int y, int color, float depth);
 
 		// For wireframe rendering
-		void renderLine(const std::shared_ptr<pw::PixelWindow>& fb, RenderBatchContext<BUFFER_SIZE>& batchContext, int xBegin, int yBegin, int xEnd, int yEnd, int color);
-		void renderTriangleWireframe(const std::shared_ptr<pw::PixelWindow>& fb, RenderBatchContext<BUFFER_SIZE>& batchContext, const Vertex& v1, const Vertex& v2, const Vertex& v3);
+		void renderLine(const std::shared_ptr<RenderSurface>& fb, RenderBatchContext<BUFFER_SIZE>& batchContext, int xBegin, int yBegin, int xEnd, int yEnd, int color);
+		void renderTriangleWireframe(const std::shared_ptr<RenderSurface>& fb, RenderBatchContext<BUFFER_SIZE>& batchContext, const Vertex& v1, const Vertex& v2, const Vertex& v3);
 		void renderIndexedTriangleWireframeBatch(const std::vector<Vertex>& vertices, const IntegerDataBuffer<3>& indices, size_t batchBegin, size_t batchSize);
 
 		// For triangle rendering
 		void renderIndexedTriangleBatch(const std::vector<Vertex>& vertices, const IntegerDataBuffer<3>& indices, size_t batchBegin, size_t batchSize);
-		void renderTriangle(const std::shared_ptr<pw::PixelWindow>& fb, RenderBatchContext<BUFFER_SIZE>& batchContext, const Vertex& v1, const Vertex& v2, const Vertex& v3);
-		void renderFlatTopTriangle(const std::shared_ptr<pw::PixelWindow>& fb, RenderBatchContext<BUFFER_SIZE>& batchContext, const Vertex& base1, const Vertex& base2, const Vertex& target);
-		void renderFlatBottomTriangle(const std::shared_ptr<pw::PixelWindow>& fb, RenderBatchContext<BUFFER_SIZE>& batchContext, const Vertex& base1, const Vertex& base2, const Vertex& target);
-		void renderFlatTriangle(const std::shared_ptr<pw::PixelWindow>& fb, RenderBatchContext<BUFFER_SIZE>& batchContext, int yBegin, int yEnd, Vertex edge1, Vertex edge2, const Vertex& dir1, const Vertex& dir2);
+		void renderTriangle(const std::shared_ptr<RenderSurface>& fb, RenderBatchContext<BUFFER_SIZE>& batchContext, const Vertex& v1, const Vertex& v2, const Vertex& v3);
+		void renderFlatTopTriangle(const std::shared_ptr<RenderSurface>& fb, RenderBatchContext<BUFFER_SIZE>& batchContext, const Vertex& base1, const Vertex& base2, const Vertex& target);
+		void renderFlatBottomTriangle(const std::shared_ptr<RenderSurface>& fb, RenderBatchContext<BUFFER_SIZE>& batchContext, const Vertex& base1, const Vertex& base2, const Vertex& target);
+		void renderFlatTriangle(const std::shared_ptr<RenderSurface>& fb, RenderBatchContext<BUFFER_SIZE>& batchContext, int yBegin, int yEnd, Vertex edge1, Vertex edge2, const Vertex& dir1, const Vertex& dir2);
 
 		Vertex transformViewport(const Vertex& vert, int viewportWidth, int viewportHeight) const;
 		std::array<std::reference_wrapper<const Vertex>, 3> sortVerticesY(const Vertex& v1, const Vertex& v2, const Vertex& v3) const;
@@ -101,7 +101,7 @@ namespace sr {
 		void checkZBufferSize();
 
 	public:
-		void setRenderSurface(std::weak_ptr<pw::PixelWindow> window);
+		void setRenderSurface(std::weak_ptr<RenderSurface> surface);
 		void enableBackfaceCulling();
 		void disableBackfaceCulling();
 

@@ -45,8 +45,8 @@ namespace sr {
 		this->bufferArrays[this->currentBufferArray].storeInAttributeList(index, bufferID);
 	}
 
-	void RenderPipeline::setRenderSurface(std::weak_ptr<pw::PixelWindow> window) {
-		this->renderer.setRenderSurface(window);
+	void RenderPipeline::setRenderSurface(std::weak_ptr<RenderSurface> surface) {
+		this->renderer.setRenderSurface(surface);
 	}
 
 	void RenderPipeline::enableBackfaceCulling() {

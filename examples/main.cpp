@@ -11,6 +11,7 @@
 #include <PixelWindow/PixelWindow.h>
 #include <glm/glm.hpp>
 
+#include <SoftwareRenderer/PixelWindowSurface.h>
 #include <SoftwareRenderer/RenderPipeline.h>
 #include <SoftwareRenderer/VertexShader.h>
 #include <SoftwareRenderer/FragmentShader.h>
@@ -190,6 +191,7 @@ int main(int argc, char* argv[]){
 
 
 	auto w1 = std::make_shared<pw::PixelWindow>(640 , 360 , "SoftwareRenderer");
+	auto surface = std::make_shared<sr::PixelWindowSurface>(w1);
 
 	// Load OBJ Model
 
@@ -244,7 +246,7 @@ int main(int argc, char* argv[]){
 	auto normals = generateNormals(positions, indices);
 
 	sr::RenderPipeline pipeline;
-	pipeline.setRenderSurface(w1);
+	pipeline.setRenderSurface(surface);
 	
 	auto vao = pipeline.createBufferArray();
 	pipeline.bindBufferArray(vao);
