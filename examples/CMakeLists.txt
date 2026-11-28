@@ -1,4 +1,4 @@
 
-add_executable(srExample "main.cpp"  )
+add_executable(srExample "main.cpp")
 
-target_link_libraries(srExample SoftwareRenderer)
+target_link_libraries(srExample PRIVATE SoftwareRenderer)
