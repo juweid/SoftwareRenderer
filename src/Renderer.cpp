@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 
 #include <thread>
 #include <chrono>
@@ -398,13 +399,13 @@ namespace sr {
 	}
 
 	int Renderer::convertColor(const glm::vec4& color) const {
-		auto c = 255.0f * color;
+		const auto clamped = glm::clamp(color, 0.0f, 1.0f) * 255.0f;
 
-		int r = int(c.x) & 0xFF;
-		int g = int(c.y) & 0xFF;
-		int b = int(c.z) & 0xFF;
-		int a = int(c.w) & 0xFF;
-		return a << 24 | b << 16 | g << 8 | r; // rbga -> abgr
+		const auto r = static_cast<uint32_t>(clamped.x);
+		const auto g = static_cast<uint32_t>(clamped.y);
+		const auto b = static_cast<uint32_t>(clamped.z);
+		const auto a = static_cast<uint32_t>(clamped.w);
+		return static_cast<int>((a << 24) | (b << 16) | (g << 8) | r); // rgba -> abgr
 	}
 
 	std::pair<size_t, std::array<Vertex, 4>> Renderer::clipTriangle(const Vertex& v1, const Vertex& v2, const Vertex& v3) const {

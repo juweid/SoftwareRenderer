@@ -742,6 +742,35 @@ TEST(RenderPipelineTest, EarlyZSkipStillAdvancesScanlineAttributes) {
 	EXPECT_GT(rightGreen, 180);
 }
 
+TEST(RenderPipelineTest, ClampsOutOfRangeFragmentColorsInsteadOfWrapping) {
+	auto surface = std::make_shared<sr::MemoryRenderSurface>(40, 40);
+	sr::RenderPipeline pipeline;
+	pipeline.setRenderSurface(surface);
+
+	const std::vector<float> positions = {
+		-0.8f, -0.8f, 0.0f,
+		 0.8f, -0.8f, 0.0f,
+		 0.0f,  0.8f, 0.0f,
+	};
+	uploadIndexedMesh(pipeline, positions, { 0, 1, 2 });
+
+	auto vs = std::make_shared<PassthroughVertexShader>();
+	// Values > 1.0 and < 0.0 must clamp to 255 and 0 rather than wrapping via & 0xFF
+	auto fs = std::make_shared<SolidColorFragmentShader>(sr::vec4(1.5f, -0.5f, 0.5f, 2.0f));
+	pipeline.bindVertexShader(vs);
+	pipeline.bindFragmentShader(fs);
+
+	pipeline.beginFrame();
+	pipeline.draw(sr::RenderMode::TRIANGLE, 3);
+	pipeline.endFrame();
+
+	const uint32_t px = static_cast<uint32_t>(surface->getPixel(20, 20));
+	EXPECT_EQ(px & 0xFFu, 255u);
+	EXPECT_EQ((px >> 8) & 0xFFu, 0u);
+	EXPECT_NEAR(static_cast<double>((px >> 16) & 0xFFu), 127.5, 1.0);
+	EXPECT_EQ((px >> 24) & 0xFFu, 255u);
+}
+
 // --- ModelLoader & ThreadPool Tests ---
 
 TEST(ModelLoaderTest, LoadsLfAndCrlfObjFiles) {
